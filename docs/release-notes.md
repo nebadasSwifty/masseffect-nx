@@ -1,4 +1,4 @@
-Native Nintendo Switch port of Mass Effect (Xbox 360). Next: Switch 2 support (docs/switch2.md).
+Native Nintendo Switch port of Mass Effect (Xbox 360). The project is archived; Switch 2 support is experimental (docs/switch2.md).
 
 ### What's Changed in v0.3.0
 

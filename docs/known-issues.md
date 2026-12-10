@@ -5,6 +5,8 @@ evidence (run names and numbers from the console), and what a next step could be
 are in [performance-history.md](performance-history.md) and [native-renderer.md](native-renderer.md). Words you do not
 know are in [glossary.md](glossary.md).
 
+The project is archived (December 2026): nothing marked **open** or **not verified** below is being worked on.
+
 Status words: **open** (not solved), **worked around** (hidden by a setting, root cause open), **not verified** (never
 checked on the console), **fixed** (kept here because it is easy to hit again).
 

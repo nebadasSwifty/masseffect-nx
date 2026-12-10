@@ -1,8 +1,14 @@
 # Switch 2 (Ounce): what a port needs
 
-Issue #8 asks for Switch 2 support through the [ounce devkit](https://github.com/ouncebrew/ounce-devkit). Nothing here
-has been built or run yet: this page is the starting point, written from the devkit's documentation (December 2026) and
-from the places in this tree that assume a Switch 1. Words you do not know are in the [glossary](glossary.md).
+> **Final state (December 2026, the project is archived).** The port builds against OunceVK and runs on a Switch 2 with
+> kaiHEN. The Russian edition was played on a console: 1920x1080 output, no frame cap of 30 (29-48 FPS in play at CPU
+> 1101 / GPU 561 MHz). Not checked: the English edition, gyro aiming (libounce reports acceleration only, see below),
+> touch, long sessions and the disc change. The Switch 2 quality settings are in `app/masseffect-switch2.toml`;
+> `show_fps = true` there shows the frame rate.
+
+Issue #8 asked for Switch 2 support through the [ounce devkit](https://github.com/ouncebrew/ounce-devkit). This page
+began as the plan, written from the devkit's documentation and from the places in this tree that assumed a Switch 1;
+the later sections record what was built and measured. Words you do not know are in the [glossary](glossary.md).
 
 ## What the devkit gives
 

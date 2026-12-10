@@ -10,15 +10,15 @@ An ahead-of-time static recompilation port of BioWare's sci-fi epic **Mass Effec
 Rather than emulating the Xbox 360 hardware at runtime, the original PowerPC machine code in `default.xex` is statically translated into C++ using [ReXGlue](https://github.com/rexglue/rexglue-sdk) and compiled directly to native ARM64 (AArch64) code for Horizon OS. In-game rendering is handled by a custom Vulkan backend built on the open-source Mesa/NVK graphics driver. The game runs on **standard Switch hardware clocks with no overclock required**.
 
 > [!IMPORTANT]
-> **Status (December 2026):** the Switch 1 port is complete, and testing on a Switch 1 console has stopped. The next
-> step is Switch 2 support through the ounce devkit ([docs/switch2.md](docs/switch2.md), issue #8).
+> **Status (December 2026): the project is finished and archived.** No further fixes or releases are planned. The code
+> stays here for anyone who wants to continue it under the licences below.
 >
-> **Current state:** the whole game is playable, from the prologue through the Normandy, the Citadel, Mako exploration,
-> dialogue and combat. The last update merged the work of [Mass Effect Cinnamon](https://github.com/jvankooo/masseffect-cinnamon)
-> by jvankooo: on stock clocks in handheld mode it measured a mean of **28.9 FPS**, with 79 % of 10-second blocks at
-> 29-30 FPS and none below 20 (English edition; [docs/optimisation.md](docs/optimisation.md)). Cutscenes, interiors and
-> dialogue run locked at 30; the heaviest crowds (Eden Prime dig-site camp, Normandy crew deck) dip to 21-24. See
-> [docs/known-issues.md](docs/known-issues.md) for what is left.
+> | Console | State |
+> |---|---|
+> | **Switch 1** | The whole game is playable. The last released build is **v0.2.1**, tested on a console. The source has since taken the work of [Mass Effect Cinnamon](https://github.com/jvankooo/masseffect-cinnamon) by jvankooo; that newer state builds (checked with the Russian edition) but has **not** been run on a Switch 1 here. Cinnamon's author measured a mean of 28.9 FPS in handheld mode on stock clocks (English edition, [docs/optimisation.md](docs/optimisation.md)). |
+> | **Switch 2** | Experimental, runs under kaiHEN ([docs/switch2.md](docs/switch2.md)). The Russian edition was played on a console: 1080p output, 29-48 FPS. The English edition, gyro aiming, touch, long sessions and the disc change were not checked. No NRO is released: build it yourself. |
+>
+> What is left unsolved: [docs/known-issues.md](docs/known-issues.md).
 
 > [!NOTE]
 > **Legal game files required**
@@ -272,7 +272,7 @@ in [docs/known-issues.md](docs/known-issues.md).
 ## Credits & Acknowledgments
 
 - **BioWare and Electronic Arts** — Creators of Mass Effect. This is an unofficial, non-commercial fan-made port with no affiliation.
-- **[jvankooo](https://github.com/jvankooo/masseffect-cinnamon)** — Mass Effect Cinnamon: the 30 FPS work on stock clocks (no game MSAA, no guest depth prepass, size-based culling, inline texture updates, the shader loading screen, FXAA), real occlusion for lens flares, the black-cutscene motion blur fix, gyro aiming and the Windows build, all merged in v0.3.0.
+- **[jvankooo](https://github.com/jvankooo/masseffect-cinnamon)** — Mass Effect Cinnamon: the 30 FPS work on stock clocks (no game MSAA, no guest depth prepass, size-based culling, inline texture updates, the shader loading screen, FXAA), real occlusion for lens flares, the black-cutscene motion blur fix, gyro aiming and the Windows build, all merged into the source.
 - **[StevensND](https://github.com/StevensND)** — Creator of [NFSMW-NX](https://github.com/StevensND/NFSMW-NX), whose pioneer work on running statically recompiled Xbox 360 games on Nintendo Switch (including the Horizon OS runtime integration, Mesa/NVK driver adaptations, and browser-based shader compilation workflows) served as foundational inspiration and technical reference. *(Note: StevensND is not affiliated with, endorsing, or responsible for this Mass Effect port).*
 - **[madelrandel-blip](https://github.com/madelrandel-blip/NFSMW-Recompiled)** — NFSMW Recompiled, the recompilation project this port started from (the application hooks, configuration, code generator setup and tools).
 - **[Tom Clay](https://github.com/rexglue/rexglue-sdk)** — The ReXGlue SDK, built on the research of the **[Xenia](https://xenia.jp)** team.
@@ -283,10 +283,8 @@ in [docs/known-issues.md](docs/known-issues.md).
 
 ## Support
 
-Bug reports and measurements are welcome on the [issues page](https://github.com/NebadasSwifty/masseffect-nx/issues).
-Switch 1 reports can no longer be checked on a console here, so a log is what makes them actionable. Before you open
-one, read [CONTRIBUTING.md](CONTRIBUTING.md): it says what to include (console model, firmware, the newest log and your
-`masseffect.toml`) and what never to attach (game files and anything made from your disc).
+The project is archived: issues and pull requests are closed to new reports, and nothing here is being fixed. Forks are
+welcome. [CONTRIBUTING.md](CONTRIBUTING.md) still describes what a useful log looks like, for whoever picks it up.
 
 ## Legal
 
