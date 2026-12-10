@@ -354,6 +354,9 @@ masseffect_present_immediate_threshold = 100
 # Switch 2: one VBlank per frame instead of the game's two, so up to 60 fps. 2 = the original 30.
 masseffect_present_interval = 1
 
+# Frame rate in the top left corner.
+show_fps = false
+
 # --- Memory and caches ---
 # Texture cache budget in MB (older textures are released above it).
 masseffect_native_textures_mb_max = 128

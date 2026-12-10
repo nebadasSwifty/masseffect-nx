@@ -1570,6 +1570,11 @@ void RexSwitchPerfIntervalSwap(unsigned vblanks) {
   g_interval_swap.store(vblanks, std::memory_order_relaxed);
 }
 
+// Presents since the start (counter 0), for the on-screen FPS counter (cvar show_fps, rex_app.cpp).
+extern "C" unsigned long long RexSwitchPerfPresented(void) {
+  return g_counters[0].load(std::memory_order_relaxed);
+}
+
 void RexSwitchPerfCount(unsigned id) {
   if (id < kCounterCount) {
     g_counters[id].fetch_add(1, std::memory_order_relaxed);
