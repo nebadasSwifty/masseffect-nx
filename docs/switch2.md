@@ -49,8 +49,11 @@ In order of how much work they are.
 6. **Input.** Joy-Con 2 and the Switch 2 Pro Controller go through libounce's HID; the gyro aiming in
    `sdk/src/input/switch/switch_input_driver.cpp` uses the libnx six-axis API, check that libounce reports the same.
 7. **Packaging.** The installer page and `tools/build_nsp.sh` make a Switch 1 forwarder NSP. kaiHEN starts NROs from
-   hbmenu (hold R on a native game), so the first Switch 2 release can be an NRO only: a third `nro` entry in
-   `installer/config.js` and an "NRO for Switch 2" choice on the page.
+   hbmenu (hold R on a native game), so the first Switch 2 release can be an NRO only. The build workflow has a
+   `switch2` input (off by default) that adds `masseffect-nx-switch2.nro` and `masseffect-nx-rus-switch2.nro` to the
+   draft release; they are installed by hand over the Switch 1 NRO in `sdmc:/switch/masseffect-nx/`. The installer
+   page (a `switch2` NRO per edition in `installer/config.js` and an "NRO for Switch 2" choice) waits for a build that
+   has run the game on the console.
 
 ## Order of work
 
@@ -62,6 +65,19 @@ In order of how much work they are.
 3. First console run: does it start, does `vkCreateInstance` succeed (`sdk/src/ui/vulkan/vulkan_instance.cpp`), the
    swapchain on the `NWindow`, the title screen. The logs are the same as on the Switch 1 (docs/measuring.md).
 4. Then cores, resolution and the driver patch, each measured.
+
+## Probe
+
+`tools/switch2/probe` is a small NRO that checks on the console what the port relies on, without the game: firmware
+and applet type, memory and address space regions, which syscalls the loader hints, which cores take a thread, the
+port's own guest memory core (`sdk/src/core/guest_memory_switch.cpp`, built in unchanged) with the runtime's 4.5 GB
+window and nine views and aliasing checks through them, the Vulkan device (driver, extensions, features, the formats the
+renderer creates, memory heaps, queues) and the six-axis sensors while the console is turned. It writes
+`sdmc:/switch/masseffect-switch2-probe.log`.
+
+```sh
+cd tools/switch2/probe && make DEVKITPRO=/opt/devkitpro    # from a path without spaces
+```
 
 ## Building the Switch 2 NRO
 

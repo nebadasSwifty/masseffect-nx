@@ -1,0 +1,379 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// masseffect-nx Switch 2 probe (docs/switch2.md): checks on the console what the port needs before the port itself is
+// built for it. Writes sdmc:/switch/masseffect-switch2-probe.log (one flushed line at a time, so a crash still leaves
+// everything up to it) and shows the same lines on screen.
+//
+//   1. system: firmware, applet type, memory, address space regions, own process handle, syscall hints
+//   2. cores: which cores accept a thread, the process core mask
+//   3. guest memory: the port's guest_memory_switch.cpp, with the same 4.5 GB window and views as the runtime, and
+//      aliasing checks through the views
+//   4. Vulkan: device, driver, extensions, features, the formats the renderer uses, limits, memory
+//   5. gyro: six-axis readings while the console is turned (3 s)
+#include <switch.h>
+#include <vulkan/vulkan.h>
+
+#include <cinttypes>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+
+#include "../../../../sdk/src/core/guest_memory_switch.h"
+
+// The port's heap (sdk/src/ui/runtime_switch.cpp): 1 GB, the rest left to the kernel for the guest memory mappings.
+extern "C" size_t __nx_heap_size;
+size_t __nx_heap_size = 1024ull * 1024 * 1024;
+// The port runs as an application (title takeover); so does the probe.
+extern "C" u32 __nx_applet_type;
+u32 __nx_applet_type = AppletType_Application;
+
+static FILE* g_log;
+static PrintConsole* g_con;
+
+static void Log(const char* fmt, ...) {
+  char line[512];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(line, sizeof line, fmt, ap);
+  va_end(ap);
+  if (g_log) {
+    fputs(line, g_log);
+    fputc('\n', g_log);
+    fflush(g_log);
+  }
+  printf("%s\n", line);
+  consoleUpdate(g_con);
+}
+
+// ---- 1. system ------------------------------------------------------------------------------------------------------
+static void Info(const char* name, u32 id) {
+  u64 v = 0;
+  const Result rc = svcGetInfo(&v, id, CUR_PROCESS_HANDLE, 0);
+  if (R_SUCCEEDED(rc))
+    Log("  %-22s 0x%016" PRIx64 " (%" PRIu64 " MB)", name, v, v >> 20);
+  else
+    Log("  %-22s failed 0x%X", name, rc);
+}
+
+static void SystemInfo() {
+  Log("== system");
+  const u32 v = hosversionGet();
+  Log("  firmware %u.%u.%u, applet type %d, own process handle %s", HOSVER_MAJOR(v), HOSVER_MINOR(v), HOSVER_MICRO(v),
+      int(appletGetAppletType()), envGetOwnProcessHandle() != INVALID_HANDLE ? "given by the loader" : "none");
+  Info("TotalMemorySize", InfoType_TotalMemorySize);
+  Info("UsedMemorySize", InfoType_UsedMemorySize);
+  Info("HeapRegionAddress", InfoType_HeapRegionAddress);
+  Info("HeapRegionSize", InfoType_HeapRegionSize);
+  Info("AliasRegionAddress", InfoType_AliasRegionAddress);
+  Info("AliasRegionSize", InfoType_AliasRegionSize);
+  Info("AslrRegionAddress", InfoType_AslrRegionAddress);
+  Info("AslrRegionSize", InfoType_AslrRegionSize);
+  Info("StackRegionSize", InfoType_StackRegionSize);
+  Info("CoreMask", InfoType_CoreMask);
+  Info("PriorityMask", InfoType_PriorityMask);
+  // The kernel calls the guest memory core and the exception handler use (svc ids from libnx's svc.h).
+  static const struct {
+    unsigned id;
+    const char* name;
+  } kSvcs[] = {{0x01, "SetHeapSize"},          {0x2C, "MapPhysicalMemory"},     {0x54, "QueryPhysicalAddress"},
+               {0x73, "SetProcessMemoryPerm"}, {0x74, "MapProcessMemory"},      {0x75, "UnmapProcessMemory"},
+               {0x77, "MapProcessCodeMemory"}, {0x78, "UnmapProcessCodeMemory"}, {0x40, "CreateSession"},
+               {0x43, "ReplyAndReceive"}};
+  char line[256] = "  syscalls hinted:";
+  for (const auto& s : kSvcs) {
+    char part[48];
+    snprintf(part, sizeof part, " %s=%s", s.name, envIsSyscallHinted(s.id) ? "y" : "n");
+    strncat(line, part, sizeof line - strlen(line) - 1);
+    if (strlen(line) > 100) {
+      Log("%s", line);
+      strcpy(line, "                   ");
+    }
+  }
+  Log("%s", line);
+}
+
+// ---- 2. cores -------------------------------------------------------------------------------------------------------
+static void CoreThread(void* arg) {
+  *static_cast<volatile int*>(arg) = int(svcGetCurrentProcessorNumber());
+}
+
+static void Cores() {
+  Log("== cores");
+  for (int core = 0; core < 8; core++) {
+    volatile int ran_on = -1;
+    Thread t;
+    Result rc = threadCreate(&t, CoreThread, const_cast<int*>(&ran_on), nullptr, 0x10000, 0x2C, core);
+    if (R_SUCCEEDED(rc)) {
+      rc = threadStart(&t);
+      if (R_SUCCEEDED(rc)) threadWaitForExit(&t);
+      threadClose(&t);
+    }
+    Log("  core %d: %s 0x%X, ran on %d", core, R_SUCCEEDED(rc) ? "ok" : "refused", rc, int(ran_on));
+  }
+  Log("  main thread on core %d", int(svcGetCurrentProcessorNumber()));
+}
+
+// ---- 3. guest memory ------------------------------------------------------------------------------------------------
+static void GuestMemory() {
+  Log("== guest memory (the port's guest_memory_switch.cpp)");
+  // sdk/src/system/xmemory.cpp: mapping 0x120000000 + the allocation granularity (4 KB), and map_info[].
+  constexpr size_t kMapping = 0x120000000ull + 0x1000;
+  struct View {
+    uint64_t start, end, target;
+  };
+  static const View kViews[] = {
+      {0x00000000, 0x3FFFFFFF, 0x000000000ull},   {0x40000000, 0x7EFFFFFF, 0x040000000ull},
+      {0x7F000000, 0x7FFFFFFF, 0x100000000ull},   {0x80000000, 0x8FFFFFFF, 0x080000000ull},
+      {0x90000000, 0x9FFFFFFF, 0x080000000ull},   {0xA0000000, 0xBFFFFFFF, 0x100000000ull},
+      {0xC0000000, 0xDFFFFFFF, 0x100000000ull},   {0xE0000000, 0xFFFFFFFF, 0x100001000ull},
+      {0x100000000, 0x11FFFFFFF, 0x100000000ull},
+  };
+  RexGmConfigure(0);  // guest_memory_large_pages = 0, the shipped default
+  Log("  RexGmInit(0x%zX) ...", kMapping);
+  uint8_t* base = RexGmInit(kMapping);
+  if (!base) {
+    Log("  RexGmInit FAILED, last result 0x%X", RexGmLastResult());
+    return;
+  }
+  Log("  window at %p, protection mode %d", base, RexGmProtectionMode());
+  for (const View& v : kViews) {
+    const bool ok = RexGmAddView(base + v.start, v.target, v.end - v.start + 1);
+    if (!ok) {
+      Log("  AddView %09" PRIX64 " FAILED, last result 0x%X", v.start, RexGmLastResult());
+      return;
+    }
+  }
+  Log("  9 views registered");
+  // Commit what the checks touch: virtual offset 0, the 0x80000000 range, the physical range.
+  struct C {
+    size_t off, len;
+  } commits[] = {{0x0, 0x10000}, {0x80000000ull, 0x10000}, {0x100000000ull, 0x10000}};
+  for (const C& c : commits) {
+    if (!RexGmCommit(c.off, c.len, REX_GM_WRITE)) {
+      Log("  Commit 0x%zX FAILED, last result 0x%X", c.off, RexGmLastResult());
+      return;
+    }
+  }
+  Log("  commits ok: %zu bytes committed, %zu mapped, %zu chunks", RexGmCommittedBytes(), RexGmMappedBytes(),
+      RexGmChunkCount());
+  // Aliasing: 0x80000000 and 0x90000000 both show offset 0x80000000; 0xA0000000, 0xC0000000 and 0x100000000 show the
+  // physical range at 0x100000000; 0xE0000000 shows it 4 KB further on.
+  volatile uint32_t* a = reinterpret_cast<volatile uint32_t*>(base + 0x80000000ull + 0x100);
+  volatile uint32_t* b = reinterpret_cast<volatile uint32_t*>(base + 0x90000000ull + 0x100);
+  *a = 0x13572468u;
+  Log("  0x80000000 -> 0x90000000: %s (read 0x%08X)", *b == 0x13572468u ? "ok" : "MISMATCH", unsigned(*b));
+  volatile uint32_t* p = reinterpret_cast<volatile uint32_t*>(base + 0xA0001000ull + 0x40);
+  *p = 0xCAFEF00Du;
+  const uint32_t c0 = *reinterpret_cast<volatile uint32_t*>(base + 0xC0001000ull + 0x40);
+  const uint32_t e0 = *reinterpret_cast<volatile uint32_t*>(base + 0xE0000000ull + 0x40);
+  const uint32_t ph = *reinterpret_cast<volatile uint32_t*>(base + 0x100001000ull + 0x40);
+  Log("  0xA0001040 -> 0xC0001040 %s, 0xE0000040 %s, 0x100001040 %s", c0 == 0xCAFEF00Du ? "ok" : "MISMATCH",
+      e0 == 0xCAFEF00Du ? "ok" : "MISMATCH", ph == 0xCAFEF00Du ? "ok" : "MISMATCH");
+  RexGmAccess old = REX_GM_NONE;
+  const bool prot = RexGmProtect(base + 0x1000, 0x1000, REX_GM_READ, &old);
+  Log("  Protect read-only: %s (old %d)", prot ? "ok" : "FAILED", int(old));
+  RexGmProtect(base + 0x1000, 0x1000, REX_GM_WRITE, &old);
+  char summary[1024];
+  RexGmLayoutSummary(summary, sizeof summary);
+  for (char* line = strtok(summary, "\n"); line; line = strtok(nullptr, "\n")) Log("  %s", line);
+  Info("UsedMemorySize after", InfoType_UsedMemorySize);
+  RexGmShutdown();
+  Log("  shut down");
+}
+
+// ---- 4. Vulkan ------------------------------------------------------------------------------------------------------
+static void Vulkan() {
+  Log("== Vulkan");
+  const VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, nullptr, "masseffect-switch2-probe", 1, "rexglue",
+                                 1, VK_API_VERSION_1_3};
+  const VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, nullptr, 0, &app, 0, nullptr, 0, nullptr};
+  VkInstance instance;
+  VkResult r = vkCreateInstance(&ici, nullptr, &instance);
+  if (r != VK_SUCCESS) {
+    Log("  vkCreateInstance failed %d", int(r));
+    return;
+  }
+  uint32_t n = 1;
+  VkPhysicalDevice gpu;
+  r = vkEnumeratePhysicalDevices(instance, &n, &gpu);
+  if (r < 0 || n == 0) {
+    Log("  no GPU (%d)", int(r));
+    vkDestroyInstance(instance, nullptr);
+    return;
+  }
+  VkPhysicalDeviceDriverProperties driver = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+  VkPhysicalDeviceProperties2 props = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver};
+  vkGetPhysicalDeviceProperties2(gpu, &props);
+  const VkPhysicalDeviceProperties& p = props.properties;
+  Log("  %s, API %u.%u.%u, driver %s %s", p.deviceName, VK_API_VERSION_MAJOR(p.apiVersion),
+      VK_API_VERSION_MINOR(p.apiVersion), VK_API_VERSION_PATCH(p.apiVersion), driver.driverName, driver.driverInfo);
+  const VkPhysicalDeviceLimits& l = p.limits;
+  Log("  limits: image2D %u, push constants %u, UBO range %u, sets %u, samplers/stage %u, color attachments %u, "
+      "viewports %u, timestamp period %.2f ns",
+      l.maxImageDimension2D, l.maxPushConstantsSize, l.maxUniformBufferRange, l.maxBoundDescriptorSets,
+      l.maxPerStageDescriptorSamplers, l.maxColorAttachments, l.maxViewports, double(l.timestampPeriod));
+
+  // Extensions, several per line.
+  uint32_t ne = 0;
+  vkEnumerateDeviceExtensionProperties(gpu, nullptr, &ne, nullptr);
+  static VkExtensionProperties exts[512];
+  if (ne > 512) ne = 512;
+  vkEnumerateDeviceExtensionProperties(gpu, nullptr, &ne, exts);
+  Log("  %u device extensions:", ne);
+  char line[256] = "   ";
+  for (uint32_t i = 0; i < ne; i++) {
+    if (strlen(line) + strlen(exts[i].extensionName) + 2 > 118) {
+      Log("%s", line);
+      strcpy(line, "   ");
+    }
+    strcat(line, " ");
+    strcat(line, exts[i].extensionName);
+  }
+  Log("%s", line);
+
+  VkPhysicalDeviceFeatures f;
+  vkGetPhysicalDeviceFeatures(gpu, &f);
+#define FEAT(x) #x, f.x
+  const struct {
+    const char* name;
+    VkBool32 on;
+  } feats[] = {{FEAT(geometryShader)},       {FEAT(tessellationShader)},
+               {FEAT(independentBlend)},     {FEAT(dualSrcBlend)},
+               {FEAT(logicOp)},              {FEAT(fillModeNonSolid)},
+               {FEAT(depthClamp)},           {FEAT(depthBiasClamp)},
+               {FEAT(depthBounds)},          {FEAT(samplerAnisotropy)},
+               {FEAT(textureCompressionBC)}, {FEAT(occlusionQueryPrecise)},
+               {FEAT(vertexPipelineStoresAndAtomics)}, {FEAT(fragmentStoresAndAtomics)},
+               {FEAT(shaderClipDistance)},   {FEAT(shaderCullDistance)},
+               {FEAT(imageCubeArray)},       {FEAT(multiDrawIndirect)},
+               {FEAT(fullDrawIndexUint32)},  {FEAT(shaderStorageImageExtendedFormats)},
+               {FEAT(sparseBinding)},        {FEAT(robustBufferAccess)}};
+#undef FEAT
+  strcpy(line, "  features:");
+  for (const auto& x : feats) {
+    char part[64];
+    snprintf(part, sizeof part, " %s=%d", x.name, int(x.on));
+    if (strlen(line) + strlen(part) > 118) {
+      Log("%s", line);
+      strcpy(line, "           ");
+    }
+    strcat(line, part);
+  }
+  Log("%s", line);
+  VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+  VkPhysicalDeviceVulkan12Features f12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &f13};
+  VkPhysicalDeviceFeatures2 f2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f12};
+  vkGetPhysicalDeviceFeatures2(gpu, &f2);
+  Log("  1.2/1.3: dynamicRendering=%d demoteToHelper=%d timelineSemaphore=%d hostQueryReset=%d "
+      "shaderFloat16=%d descriptorIndexing=%d",
+      int(f13.dynamicRendering), int(f13.shaderDemoteToHelperInvocation), int(f12.timelineSemaphore),
+      int(f12.hostQueryReset), int(f12.shaderFloat16), int(f12.descriptorIndexing));
+
+  // The formats the renderer creates (app/src/native, sdk/src/ui/vulkan): optimal-tiling and buffer feature bits.
+#define FMT(x) {#x, VK_FORMAT_##x}
+  static const struct {
+    const char* name;
+    VkFormat format;
+  } fmts[] = {
+      FMT(R8_UNORM), FMT(R8G8_UNORM), FMT(R8G8B8A8_UNORM), FMT(R8G8B8A8_SNORM), FMT(R8G8B8A8_SRGB), FMT(B8G8R8A8_UNORM),
+      FMT(R5G6B5_UNORM_PACK16), FMT(B5G6R5_UNORM_PACK16), FMT(R4G4B4A4_UNORM_PACK16), FMT(B4G4R4A4_UNORM_PACK16),
+      FMT(A1R5G5B5_UNORM_PACK16), FMT(R5G5B5A1_UNORM_PACK16), FMT(A2B10G10R10_UNORM_PACK32),
+      FMT(A2R10G10B10_UNORM_PACK32), FMT(B10G11R11_UFLOAT_PACK32), FMT(R16_UNORM), FMT(R16_SFLOAT), FMT(R16G16_UNORM),
+      FMT(R16G16_SNORM), FMT(R16G16_SFLOAT), FMT(R16G16B16A16_UNORM), FMT(R16G16B16A16_SNORM),
+      FMT(R16G16B16A16_SFLOAT), FMT(R32_SFLOAT), FMT(R32_UINT), FMT(R32G32_SFLOAT), FMT(R32G32_UINT),
+      FMT(R32G32B32A32_SFLOAT), FMT(R32G32B32A32_UINT), FMT(BC1_RGBA_UNORM_BLOCK), FMT(BC2_UNORM_BLOCK),
+      FMT(BC3_UNORM_BLOCK), FMT(BC4_UNORM_BLOCK), FMT(BC5_UNORM_BLOCK), FMT(G8B8G8R8_422_UNORM),
+      FMT(B8G8R8G8_422_UNORM), FMT(D16_UNORM), FMT(X8_D24_UNORM_PACK32), FMT(D24_UNORM_S8_UINT), FMT(D32_SFLOAT),
+      FMT(D32_SFLOAT_S8_UINT), FMT(D16_UNORM_S8_UINT),
+  };
+#undef FMT
+  Log("  formats (optimal tiling features / buffer features, hex; 0 = unsupported):");
+  strcpy(line, "   ");
+  for (const auto& x : fmts) {
+    VkFormatProperties fp;
+    vkGetPhysicalDeviceFormatProperties(gpu, x.format, &fp);
+    char part[80];
+    snprintf(part, sizeof part, " %s=%X/%X", x.name, unsigned(fp.optimalTilingFeatures),
+             unsigned(fp.bufferFeatures));
+    if (strlen(line) + strlen(part) > 118) {
+      Log("%s", line);
+      strcpy(line, "   ");
+    }
+    strcat(line, part);
+  }
+  Log("%s", line);
+
+  VkPhysicalDeviceMemoryProperties mp;
+  vkGetPhysicalDeviceMemoryProperties(gpu, &mp);
+  for (uint32_t i = 0; i < mp.memoryHeapCount; i++)
+    Log("  heap %u: %" PRIu64 " MB, flags %X", i, uint64_t(mp.memoryHeaps[i].size >> 20),
+        unsigned(mp.memoryHeaps[i].flags));
+  for (uint32_t i = 0; i < mp.memoryTypeCount; i++)
+    Log("  memory type %u: heap %u, flags %X", i, mp.memoryTypes[i].heapIndex,
+        unsigned(mp.memoryTypes[i].propertyFlags));
+  uint32_t nq = 0;
+  vkGetPhysicalDeviceQueueFamilyProperties(gpu, &nq, nullptr);
+  static VkQueueFamilyProperties qf[16];
+  if (nq > 16) nq = 16;
+  vkGetPhysicalDeviceQueueFamilyProperties(gpu, &nq, qf);
+  for (uint32_t i = 0; i < nq; i++)
+    Log("  queue family %u: flags %X, %u queues, timestamp bits %u", i, unsigned(qf[i].queueFlags), qf[i].queueCount,
+        qf[i].timestampValidBits);
+  vkDestroyInstance(instance, nullptr);
+}
+
+// ---- 5. gyro --------------------------------------------------------------------------------------------------------
+static void Gyro(PadState& pad) {
+  Log("== gyro: TURN THE CONSOLE (or the right Joy-Con) for 3 seconds");
+  HidSixAxisSensorHandle handheld, fullkey, joy[2];
+  hidGetSixAxisSensorHandles(&handheld, 1, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld);
+  hidGetSixAxisSensorHandles(&fullkey, 1, HidNpadIdType_No1, HidNpadStyleTag_NpadFullKey);
+  hidGetSixAxisSensorHandles(joy, 2, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyDual);
+  HidSixAxisSensorHandle all[4] = {handheld, fullkey, joy[0], joy[1]};
+  const char* names[4] = {"handheld", "Pro / full key", "Joy-Con L", "Joy-Con R"};
+  for (auto& h : all) hidStartSixAxisSensor(h);
+  float maxv[4] = {0, 0, 0, 0};
+  u32 samples[4] = {0, 0, 0, 0};
+  u32 styles = 0;
+  for (int frame = 0; frame < 180; frame++) {
+    padUpdate(&pad);
+    styles |= padGetStyleSet(&pad);
+    for (int i = 0; i < 4; i++) {
+      HidSixAxisSensorState s;
+      if (hidGetSixAxisSensorStates(all[i], &s, 1) == 1) {
+        samples[i]++;
+        const float m = fabsf(s.angular_velocity.x) + fabsf(s.angular_velocity.y) + fabsf(s.angular_velocity.z);
+        if (m > maxv[i]) maxv[i] = m;
+      }
+    }
+    svcSleepThread(16666667);
+  }
+  for (auto& h : all) hidStopSixAxisSensor(h);
+  Log("  pad styles seen 0x%X", styles);
+  for (int i = 0; i < 4; i++)
+    Log("  %-15s %u samples, max |angular velocity| %.3f (rev/s)", names[i], samples[i], double(maxv[i]));
+}
+
+int main(int, char**) {
+  g_con = consoleInit(nullptr);
+  g_log = fopen("sdmc:/switch/masseffect-switch2-probe.log", "w");
+  padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+  hidInitializeNpad();
+  PadState pad;
+  padInitializeDefault(&pad);
+  Log("masseffect-nx Switch 2 probe (log: sdmc:/switch/masseffect-switch2-probe.log)");
+  SystemInfo();
+  Cores();
+  GuestMemory();
+  Vulkan();
+  Gyro(pad);
+  Log("== done. Press + to exit.");
+  while (appletMainLoop()) {
+    padUpdate(&pad);
+    if (padGetButtonsDown(&pad) & HidNpadButton_Plus) break;
+    consoleUpdate(g_con);
+  }
+  if (g_log) fclose(g_log);
+  consoleExit(g_con);
+  return 0;
+}
