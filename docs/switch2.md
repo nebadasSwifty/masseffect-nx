@@ -43,15 +43,16 @@ In order of how much work they are.
    `masseffect_native_pipelines_prewarm_threads`, the core masks in `sdk/src/ui/switch_perf.cpp`). Find out how many
    cores a homebrew process gets on the Switch 2 (`svcGetInfo` core mask) before changing them; with more cores, the
    ring thread and the UE3 render thread no longer need to share one.
-5. **Settings.** The Cinnamon values in `app/masseffect.toml` (720x400 scene, no game MSAA, cheaper shadows) were chosen
-   for the Switch 1 GPU. The Switch 2 is several times faster: start from the game's own 1280x720 (remove the four
-   resolution keys) and measure.
+5. **Settings** (done, not yet measured). `app/masseffect-switch2.toml` is the Switch 2 variant of
+   `app/masseffect.toml`, with every quality cut of the Switch 1 removed: the game's own 1280x720 (the most the EDRAM
+   layout allows) and its 2x MSAA, full shadows, no small-object culling or effect budget. The window is 1920x1080 handheld and docked (`sdk/src/ui/window_switch.cpp`), so FSR
+   upscales 720p to 1080p. Copy it to the console as `masseffect.toml`.
 6. **Input.** Joy-Con 2 and the Switch 2 Pro Controller go through libounce's HID; the gyro aiming in
    `sdk/src/input/switch/switch_input_driver.cpp` uses the libnx six-axis API, check that libounce reports the same.
 7. **Packaging.** The installer page and `tools/build_nsp.sh` make a Switch 1 forwarder NSP. kaiHEN starts NROs from
    hbmenu (hold R on a native game), so the first Switch 2 release can be an NRO only. The build workflow has a
-   `switch2` input (off by default) that adds `masseffect-nx-switch2.nro` and `masseffect-nx-rus-switch2.nro` to the
-   draft release; they are installed by hand over the Switch 1 NRO in `sdmc:/switch/masseffect-nx/`. The installer
+   `switch2` input (off by default) that adds `masseffect-nx-switch2.nro`, `masseffect-nx-rus-switch2.nro` and
+   `masseffect-switch2.toml` to the draft release; they are installed by hand over the Switch 1 NRO in `sdmc:/switch/masseffect-nx/`. The installer
    page (a `switch2` NRO per edition in `installer/config.js` and an "NRO for Switch 2" choice) waits for a build that
    has run the game on the console.
 

@@ -72,6 +72,7 @@ jobs:
           SWITCH2=1 EDITION_XEX="$MASSEFFECT_XEX_RU" MASSEFFECT_VERSION="${RELEASE_TAG#v}" tools/edition.sh ru build
           cp out/nx-switch2/masseffect-nx.nro out/masseffect-nx-switch2.nro
           cp out/nx-ru-switch2/masseffect-nx-rus.nro out/masseffect-nx-rus-switch2.nro
+          cp app/masseffect-switch2.toml out/masseffect-switch2.toml
       - name: Create draft and pass NRO to the release workflow
         run: |
           git config user.name github-actions[bot]
@@ -81,7 +82,7 @@ jobs:
           # The editions' shipped pipeline prewarm lists (app/prewarm/, docs/cold-start-hitches.md C); optional.
           lists=$(ls app/prewarm/masseffect_prewarm_list-*.bin 2>/dev/null || true)
           switch2=""
-          [ "$BUILD_SWITCH2" = "true" ] && switch2="out/masseffect-nx-switch2.nro out/masseffect-nx-rus-switch2.nro"
+          [ "$BUILD_SWITCH2" = "true" ] && switch2="out/masseffect-nx-switch2.nro out/masseffect-nx-rus-switch2.nro out/masseffect-switch2.toml"
           gh release create "$RELEASE_TAG" out/nx/masseffect-nx.nro out/nx-ru/masseffect-nx-rus.nro $switch2 $lists --verify-tag --draft --title "Mass Effect NX $RELEASE_TAG" --notes-file docs/release-notes.md
           gh workflow run release.yml --ref main -f tag="$RELEASE_TAG" -f prerelease=false
       - name: Remove private input from the runner checkout

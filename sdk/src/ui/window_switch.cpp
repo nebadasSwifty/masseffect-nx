@@ -63,6 +63,13 @@ SwitchWindowedAppContext& WindowSwitch::switch_app_context() const {
  * The applet's resolution is only used if it agrees with the effective mode; otherwise the mode rules.
  */
 void WindowSwitch::QueryDisplayResolution(uint32_t& width_out, uint32_t& height_out) {
+#if defined(__SWITCH2__)
+  // Switch 2: the built-in screen is 1920x1080, so the window is 1080p handheld and docked (the
+  // applet reports the 1280x720 of a Switch 1 handheld).
+  width_out = 1920;
+  height_out = 1080;
+  return;
+#endif
   const bool docked =
       rex::ui::switch_saltynx::BaseMode(appletGetOperationMode() == AppletOperationMode_Console);
   s32 width = 0;

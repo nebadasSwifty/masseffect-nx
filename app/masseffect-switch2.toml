@@ -1,0 +1,447 @@
+# ============================================================================
+#  Mass Effect for Nintendo Switch 2 (kaiHEN): settings
+#
+#  The Switch 2 variant of masseffect.toml: native 720p rendering shown at 1080p, and without the
+#  quality cuts made for the Switch 1. Copy it to the Switch 2 as
+#      sdmc:/switch/masseffect-nx/masseffect.toml
+#  The comments below that mention measurements refer to the Switch 1.
+#
+#  Copy this file to the Switch next to the NRO:
+#  It is read at startup. Every key is optional: a missing key keeps the built-in default
+#  of the code. The values below are the configuration measured best on the Switch; the same file
+#  is shipped with the English and the Russian edition (list and sources: docs/best-config.md,
+#  "Shipped defaults 2026-10-08" and "Shipped defaults 2026-10-09").
+# ============================================================================
+
+
+# ----------------------------------------------------------------------------
+#  Resolution
+# ----------------------------------------------------------------------------
+# Video mode the game believes it is running in (what its own display scaler targets).
+# Its width must equal the scene width below: the renderer recognises the scene's depth prepass by that surface pitch
+# (masseffect_native_skip_prepass, the black-shards fix).
+video_mode_width = 1280
+video_mode_height = 720
+
+# Internal render resolution. The game always renders its scene at 1280x720; the Switch GPU is the
+# bottleneck, so the whole frame (viewport, scene targets, back buffer, UI quad) is drawn smaller and the
+# finished frame is scaled to the screen. 0 = the game's own 1280x720 (slowest, sharpest).
+# 800x448 (the 480p class): 31 % fewer pixels than the previous 960x544 (cockpit GPU 43.5 -> 36.1 ms per frame on the
+# console, 2026-10-07). The height is a multiple of the 16-pixel EDRAM tile. Widths from 801 to 880 are not safe: the
+# Xbox 360 pads a surface pitch to 80 pixels, so the scene would get pitch 880, the pitch of the 880x880 shadow maps,
+# and the prepass detection above would either miss the prepass (black shards) or take shadow draws for it.
+# 960x544 is the previous default (sharper, slower).
+# 720x400 since 2026-10-25 for a locked 30 at GPU 460.8 MHz: in the long run 6 (Eden Prime, combat) the scene passes
+# took 27-39 ms of GPU per frame at 800x448 and single frames reached ~100 ms of GPU around big effects; 720x400 has 20 %
+# fewer pixels. 720 is a whole number of 80-pixel tiles and differs from the shadow-map pitch (560 with
+# MaxShadowResolution=256). 800x448 = the previous default.
+masseffect_scene_width = 0
+masseffect_scene_height = 0
+
+# How the smaller frame is scaled to the 1280x720 screen: "fsr" = AMD FSR 1 (edge-adaptive upscale + sharpening),
+# clearly sharper than plain "bilinear" at the same frame rate (Switch, Normandy cockpit, 2026-10-07). Needs the
+# NRO built with UPSCALE_SHADERS=ON (the default of tools/build_nro.sh); "cas" = sharpening only.
+present_effect = "fsr"
+# FSR's sharpening pass a little stronger than its default (0.2 stops of reduction; 0 = strongest): HUD and menu text,
+# drawn at the internal resolution with the scene, comes out crisper after the upscale.
+present_fsr_sharpness_reduction = 0.1
+
+# FXAA on the 800x448 frame before FSR enlarges it (app/src/native/masseffect/shaders/me_output_fxaa.frag): the stair
+# steps of edges are smoothed first, so FSR sharpens smooth edges instead of enlarging jagged ones. Pixels that are not
+# on an edge are unchanged. About one extra full-screen pass at 800x448. Can be switched in the settings overlay.
+masseffect_native_output_fxaa = false
+
+# The game's own 2x MSAA with predicated tiling off (the one-byte "Black Shading Fix" of Xenia's ME1 patches). With it
+# on, the scene is drawn into 2x surfaces at a 1280 pitch in two tiles and its whole command stream is replayed once per
+# tile: on the Normandy deck (2026-10-24, 320 occlusion queries per frame) the ring had ~3,300 draws per frame to
+# translate and the game fell to 11 fps with the GPU idle half the time. Off, the scene is drawn once at 800x448,
+# without the 2x <-> 1x depth and colour conversions; FXAA (above) replaces the MSAA edges. 1 = the game's own choice.
+masseffect_game_msaa = 1
+
+# Game thread (~80 % of a core in the Eden Prime camp, 2026-10-25 run 9; the 3 cores are full there). Code hooks,
+# not SET (no component is re-attached, cutscene actors are untouched):
+#  - each character's dynamic light environment updates every 2nd frame (lighting follows one frame late).
+#  - masseffect_skel_skip_unrendered stays off: a character off camera keeps a stale pose until it is drawn again,
+#    which a cutscene camera cut would show for a frame; run 10 showed no measurable gain from it.
+masseffect_dle_visible_every = 1
+
+# Small static meshes (rocks, debris, props; bounds radius up to 256 units) are not drawn beyond 100 x their radius
+# (at least 2000 units): about 5 pixels across at the 400-line scene. The designers set no draw distance on these
+# (CullDistance unset on ~6,100 static meshes), and outdoors they are most of the draws; every draw costs the UE3 render
+# thread, the ring thread and the GPU, and in the heavy views all three cores are full. Characters, effects and large
+# meshes are never culled by this. Lower factor = more culling (more pop-in); 0 = off.
+masseffect_cull_small_factor = 0
+masseffect_cull_small_max_radius = 256
+masseffect_cull_small_min_distance = 2000
+# Measurement only: where the ring thread's time goes, every 10 s (run 10: "Vulkan draw" ~35 % and "EDRAM prepare"
+# ~24 % of the ring in the Eden Prime camp). Off again (1-2 % of the ring).
+# masseffect_native_ring_partition = true
+
+# No per-world SET commands (masseffect_exec_each_world): UE3's SET re-attaches every component of the class in the
+# loaded world, the cutscene actors' too. With skeletal meshes, particle systems, light environments and lens flares
+# in the list (console 2026-10-25 run 5) the prologue cutscenes went black and the Eden Prime footage froze on its sky.
+# masseffect_exec_each_world = ""
+#
+# Game config values (Coalesced.ini, read at load). A key the game config does not have is logged and ignored.
+#  - Character shadows kept, cheaper: each character's composite shadow map is at most 256x256 instead of 432x432
+#    (about a third of the pixels: less GPU and EDRAM transfer work per shadow), and a shadow that would be smaller
+#    than 64 texels (a character small on screen, far away) is not drawn at all instead of below 32. In the crew scenes
+#    of run 4 the game drew ~12 character shadows per frame.
+#  - The audio device updates its voices every 30 ms instead of 15 (the audio thread is ~14 % of a core).
+#  - Dead bodies are cleaned up after 2 s instead of 5 (fewer animated meshes after a fight).
+#  - Combat effects: BioWare's VFX budget (the sum of the cost of the effects alive at once, 1-5 each) 100 -> 50: in big
+#    fights fewer effects run at the same time (CPU on the game and render threads, GPU fill of smoke and fire).
+#  - Garbage collection every 60 s instead of 30: half as many of its main-thread spikes (~800 MB of heap left untouched
+#    in run 6, so the extra garbage between collections fits).
+#  - Dead bodies are removed while they still cover up to 30 % of the screen instead of 10 % (fewer animated meshes).
+masseffect_ini_override = "Engine.Engine:TimeBetweenPurgingPendingKillObjects=60"
+# Subpixel smoothing (0 = edges only and sharpest, 0.75 = FXAA default, 1 = softest) and the edge contrast threshold
+# (0.063 = every faint edge, 0.125 = high quality, 0.166 = FXAA default).
+# 0.5 since 2026-10-25: FXAA runs on the finished frame with the HUD and menus in it, and less subpixel smoothing keeps
+# their text crisper (edges are still smoothed).
+masseffect_native_output_fxaa_subpix = 0.5
+# masseffect_native_output_fxaa_threshold = 0.125
+
+# Full-screen quads whose vertex positions are packed (16_16, 8_8_8_8, ...) count as proven overwrites, so the
+# EDRAM content under them is not converted first (about 3 ms per frame less GPU time in cutscenes at 960x544,
+# picture checked on the Switch in the Anderson cutscene and the Normandy cockpit).
+masseffect_native_extent_packed_formats = true
+
+# Resolves of the UNORM10 scene view read the 7e3 image that owns the EDRAM tiles directly, instead of converting
+# the tiles there and back (Normandy cockpit at 960x544: EDRAM conversions 20.8 -> 12.7 ms, GPU 50 -> 43.5 ms per
+# frame; picture checked on the Switch).
+masseffect_native_resolve_7e3_direct = true
+
+# Resolves with an exponent bias (HDR chain) as fragment passes instead of compute (about 1 ms less GPU per frame in
+# the cockpit at 960x544, picture checked on the Switch).
+masseffect_native_resolve_bias_frag = true
+
+# k_16_16 <-> k_8_8_8_8 EDRAM reinterpretations of the same tile layout as a plain image copy (same 32-bit words)
+# instead of a compute pass (cockpit at 960x544: EDRAM conversions 7.1 -> 6.0 ms per frame, picture checked).
+masseffect_native_conversion_copy_32 = true
+
+# Texture sign handling (signed/biased/gamma per component) folded into each pixel shader at pipeline creation from
+# the draw's fetch constants: the same values the shader would read, 69-81 % fewer GM20B instructions in the heavy
+# pixel shaders (cockpit at 960x544: scene pass 21.1 -> 16.0 ms per frame, picture checked on the Switch).
+masseffect_native_fold_texture_signs = true
+
+# XAudio mixer DSP kernels in native NEON code (validated bit for bit on the Switch: 0 mismatches in 500k+ calls,
+# English and Russian). 2 = validate against the recompiled originals, 0 = recompiled.
+masseffect_audio_dsp_native = 1
+
+# Vertical sync (on by default). Turn off only to measure the uncapped frame rate.
+# vsync = true
+
+
+# ----------------------------------------------------------------------------
+#  Input and audio
+# ----------------------------------------------------------------------------
+# Face buttons by position, as on an Xbox pad (the bottom button, B on a Switch pad, acts as A).
+# false (default) = by letter: A accepts, B goes back.
+# input_xbox_layout = false
+
+# Pass the game's rumble to the controllers (off in the code; on here: no frame-rate cost, Therum 2026-10-08).
+input_rumble = true
+
+# Motion (gyro) aiming: turning the console, the right Joy-Con or a Pro Controller turns the camera, tilting it looks up
+# and down; the right stick still works on top. 0 = off, 1 = while ZL (aim / zoom) is held, 2 = always.
+input_gyro = 1
+# Full camera speed at 120 / sensitivity degrees per second of rotation; slower motion than the deadzone is ignored.
+# In game: L + R + X raises it by 0.5, L + R + Y lowers it (0.5-10); the settings overlay (L + R + Right) shows the value
+# and "Save to config" keeps it. 3.0 since 2026-10-25 (1.0 moved the aim too little, especially zoomed in).
+input_gyro_sensitivity = 3.0
+# input_gyro_deadzone = 1.5
+# First stick value past the deadzone: above the game's own stick deadzone (~7850 for Xbox 360 games), so small wrist
+# motions move the aim at all (7000 was inside it).
+input_gyro_min_stick = 9500
+# Flip a direction if it feels reversed (also in the settings overlay, L + R + Right).
+input_gyro_invert_x = false
+input_gyro_invert_y = false
+
+# Touch screen (experimental, handheld only: docked the panel reports no touches). Details and tuning:
+# docs/touchscreen.md. All keys below show the code defaults; input_touch = false switches everything off.
+#  - Camera: a one-finger drag turns the camera like the right stick. The finger speed sets the stick: full
+#    stick at 1000 / sensitivity pixels per second. The physical right stick wins.
+#  - Dialogue: a short, still tap on an option text in the bottom band (default y 580..700) picks the slot:
+#    side = left/right of the wheel center x, row = y against row1/row2. The left stick is pushed to that slot for
+#    input_touch_dialogue_stick_ms, then A is held as well for input_touch_dialogue_a_ms. A touch in the band that
+#    moves more than input_touch_tap_max_move becomes a camera drag. The code cannot tell
+#    whether a conversation is open: outside conversations the same tap is a short left-stick nudge plus A
+#    (A can "use" a nearby object). input_touch_dialogue_confirm = false sends only the stick push.
+#  - Coordinates are 1280x720 screen pixels (the touch panel's own space, whatever the render resolution).
+# input_touch = true
+# input_touch_camera = true
+# input_touch_camera_sensitivity = 4.0
+# input_touch_camera_deadzone = 20.0          # finger pixels per second ignored
+# input_touch_camera_min_stick = 8000         # first stick value past the deadzone (skips the game's deadzone)
+# input_touch_camera_smoothing_ms = 40.0      # 0 = raw finger speed
+# input_touch_camera_invert_y = false         # default: drag up = look up
+# input_touch_dialogue = true
+# input_touch_dialogue_confirm = true         # false = tap only aims the stick, press A yourself
+# input_touch_dialogue_left = 0               # tap band, from a console screenshot of the wheel
+# input_touch_dialogue_top = 580
+# input_touch_dialogue_right = 1280
+# input_touch_dialogue_bottom = 700
+# input_touch_dialogue_x = 650                # wheel center x: right of it = reply slots, left = investigate etc.
+# input_touch_dialogue_row1 = 618             # y < row1 = upper slot
+# input_touch_dialogue_row2 = 653             # y < row2 = middle slot, else lower
+# input_touch_dialogue_diagonal_deg = 50.0    # stick angle sent for the upper/lower slots (+-50 / +-130)
+# input_touch_tap_max_ms = 500
+# input_touch_tap_max_move = 70
+# input_touch_dialogue_stick_ms = 150
+# input_touch_dialogue_a_ms = 100
+# input_touch_debug = false                   # log every touch and dialogue tap
+
+# Mute audio output.
+# audio_mute = false
+
+# XMA loops with loop start = end = 0 play as "no loop" (fixes a constant 344.5 Hz buzz that replaced music,
+# Citadel 2026-10-08). On by default in the code.
+# audio_xma_loop_zero_end_off = true
+
+
+# ----------------------------------------------------------------------------
+#  Nintendo Switch presentation
+# ----------------------------------------------------------------------------
+# Texts say "Nintendo Switch" (storage, users, HOME button, L/R/ZL/ZR) instead of Xbox 360 wording.
+masseffect_switch_text = true
+# Decryption mini-game: the face-button diamond in the Nintendo Switch layout (X top, Y left, A right, B bottom).
+masseffect_switch_minigame_layout = true
+
+
+# ----------------------------------------------------------------------------
+#  Downloadable content (docs/dlc.md)
+# ----------------------------------------------------------------------------
+# Off here: the installer sets it to true when it packs DLC from your own files.
+dlc_enable = false
+
+
+# ----------------------------------------------------------------------------
+#  Logging (sdmc:/switch/masseffect-nx/logs/)
+# ----------------------------------------------------------------------------
+# One of: trace, debug, info, warn, error, critical, off.
+# log_level = "info"
+
+# Keep the synchronous logger: on Horizon a starved async writer can fill its queue and block the ring thread.
+log_async = false
+# The log file from a dedicated writer thread through a lock-free in-memory ring, so no game, render or ring thread
+# touches the SD card; a full ring drops lines (counted in the log). Feros, 2026-10-08 (with heap_free_bitmap):
+# 289 -> 300 Swaps per 10 s, frames over 100 ms 39 -> 4. The writer runs at Horizon priority 0x2C
+# (log_nonblocking_priority, below the audio thread).
+log_nonblocking = true
+
+
+# ----------------------------------------------------------------------------
+#  Performance (the tested best configuration)
+# ----------------------------------------------------------------------------
+# --- Threads and waiting ---
+# Raise the game's render thread to priority 0x2B (20 + core); the main thread is NOT given core 2 for itself any more
+# (that was 30 + core). At CPU 1224 MHz in the busy Normandy views (2026-10-24 run 4) the pinned main thread used ~60 %
+# of core 2 while the ring (91 %), the render thread (57 %) and the rest (~45 %) were squeezed onto cores 0-1: ~40 % of a
+# core stood idle. Unpinned, the scheduler can put that work on core 2 (measured as no worse at 1785 MHz, where the
+# cores were not saturated).
+masseffect_exclusive_core = 22
+# The official handheld configuration "GPU 460.8 MHz + memory 1600 MHz" (0x92220007) instead of memory 1331.2: not an
+# overclock, more battery; the game, render and ring threads spend much of their time in cache misses.
+masseffect_switch_ram_1600 = true
+# The game's Direct3D sleeps while it waits for the ring thread instead of spinning.
+masseffect_wait_blocking_ring = true
+# Occlusion-query polling waits up to this many microseconds for ring progress instead of Sleep(0).
+masseffect_wait_occlusion_us = 500
+# Ring progress notifications and the guest's atomic sequences without the global locks.
+masseffect_notify_no_lock = true
+masseffect_lockfree_atomics = true
+# Drop the PhysX warnings the scene emits every frame (~13 % of the main thread otherwise).
+masseffect_physx_no_warnings = true
+
+# --- Vulkan command recording ---
+# The ring thread queues every vkCmd* call and a worker thread records them (same commands, same image).
+masseffect_native_deferred_recording = true
+masseffect_native_deferred_recording_naps = 8
+masseffect_deferred_native_fast = true
+masseffect_deferred_native_batch = 16
+masseffect_deferred_native_update = true
+# Work slots of the renderer (1-4).
+masseffect_native_slots_work = 3
+# Output of each Swap is drawn rotating 3 slots so the ring never waits for the previous output.
+masseffect_native_output_no_wait = true
+
+# --- Per-draw CPU cost ---
+masseffect_native_flat_identity = true
+masseffect_native_fast_pair = true
+masseffect_native_raw_microcode = true
+masseffect_native_pm4_fast = true
+masseffect_native_compare_fast = true
+masseffect_native_fast_copy = true
+masseffect_native_fast_copy_verify = 256
+masseffect_native_fingerprint_mode = 1
+masseffect_native_dedupe_max_fingerprint = 16384
+masseffect_native_indices_cache = true
+# Self-check of the fast paths above: both versions run for the first N uses and are compared (0 = never).
+masseffect_native_verify_n = 2048
+
+# --- Hot guest functions replaced by exact native versions (each is checked against the recompiled original) ---
+masseffect_hot_guest = true
+masseffect_hot_guard_calls = 256
+masseffect_hot_guard_period = 4096
+# Audio thread natives with their own switches (not part of masseffect_hot_guest): the XAudio voice resamplers (mono,
+# stereo) and the CRT memset the mixer clears its buffers with. Guards clean on the console (Citadel spacewalk A/B
+# 2026-10-09 after the guard fix 6aa6847; all five reworks together on ru_integ7); docs/best-config.md, night section.
+masseffect_hot_audio_resampler = true
+masseffect_hot_audio_resampler_stereo = true
+masseffect_hot_crt_memset = true
+# Native LZO1X decompressor of the package streaming threads (sub_827D2A00; host fuzz: 22,000 streams, 0 differences;
+# guarded like the others: a DIFFERENCE turns it off). Less CPU while levels stream in and load, on the cores the
+# render and ring threads share (docs/cpu-cost-analysis.md).
+masseffect_hot_lzo = true
+
+# --- Ring thread CPU per draw (exact, self-checking; docs/ring-cpu-per-draw.md rounds 1 and 2) ---
+# Heavy walk windows 14.1k -> 17.1k draws per second, no verification mismatch on the console.
+masseffect_native_fingerprints_skip_unused_sample = true
+masseffect_native_load_memo = true
+masseffect_native_load_memo_generation = true
+masseffect_native_edram4_pair_keys = true
+masseffect_native_texture_spread_phase = true
+# Sampled texture rechecks at the 4-frame cap: off again. With texture_coherency = 1 most rechecks are already skipped,
+# and in play only ~5 % of the remaining ones used the sample while the rest computed it on top of the full hash
+# (console 2026-10-24 run 4: 151 sampled against 3,160 full per 10 s).
+# masseffect_native_fingerprints_sample_min_interval = 4
+masseffect_native_edram4_sync_lean = true
+# The periodic VS/PS identity mismatch lines at info instead of warn level (warn flushes the log on the ring thread).
+masseffect_native_mismatch_log_info = true
+# Shader constants tracked per float4 vector: only the changed vectors are compared and copied per draw (CPU copy
+# ~147 B instead of ~3600 B; 4096 decisions verified, 0 differences; docs/batched-constants.md).
+masseffect_native_constants_dirty = true
+# Cross-frame vertex arena: vertex ranges unchanged since their last copy are bound from a persistent buffer instead
+# of being copied again (~6 GB per 10 s not copied on the spacewalk, 50k verified reuses, 0 differences;
+# docs/zero-copy-vertices.md). Both: Citadel spacewalk A/B 2026-10-09, then together with the audio natives on ru_integ7.
+masseffect_native_vertex_arena = true
+
+# --- Guest memory ---
+# BaseHeap::AllocRange searches a free-page bitmap instead of the page table (Feros 2026-10-08, see log_nonblocking).
+heap_free_bitmap = true
+
+# --- EDRAM emulation and image correctness ---
+# Mode 4: depth and color share one emulated EDRAM ownership map.
+masseffect_native_edram_alias_mode = 4
+masseffect_native_depth_samples_x = false
+masseffect_native_diag_msaa2_phase = 2
+masseffect_native_float24_ps_mode = 0
+masseffect_native_fix_tonemap_7e3 = false
+masseffect_native_reuse_alloc_resolved = true
+masseffect_native_logical_resolved_size = true
+# EDRAM conversions between 32-bit color views as fragment passes instead of compute dispatches.
+masseffect_native_conversion_frag = true
+# The float constants a vertex shader compares (MaxBoneInfluences, ScreenAlignment) folded into the vertex shader per
+# pipeline (exact; cockpit GPU draws ~15.8 -> ~12 ms per frame; docs/vertex-shader-specialization.md).
+masseffect_native_fold_vs_constants = true
+# UE3's scene restore before each shadowed light renders straight into the 7e3 image (bit-exact), no f2 -> f3
+# conversion (GPU busy ~22 -> ~20 ms per frame in the cockpit; docs/vulkan-frame-time.md s.8).
+masseffect_native_restore_into_7e3 = true
+# A resolved texture whose guest bytes the CPU rewrote since the resolve (memory reused for a new Scaleform glyph page)
+# is taken from guest memory again: fixes missing letters in terminal text, dialogues and the autosave label
+# (Citadel 2026-10-08). On by default in the code.
+# masseffect_native_resolved_cpu_overwrite = true
+# UE3 motion blur on long frames (docs/image-defects-feros.md 3.7): 4 = a frame longer than
+# masseffect_native_motion_blur_cut_ms (60) is treated as a camera cut, as UE3 does on cuts, so a hitch no longer
+# smears the picture (characters "vanishing" on camera turns); normal frames are unchanged. 0 = the game's constants.
+masseffect_native_motion_blur_frame_fix = 4
+
+# --- Frame pacing ---
+# A frame that misses its VBlank is shown at once instead of at the next VBlank (the game's threshold is 10 % of a scan);
+# on-time frames still wait, the 30 fps cap stays. Heavy walk windows 25.8 -> 27.7 fps (docs/frame-handshake.md P1).
+masseffect_present_immediate_threshold = 100
+
+# --- Memory and caches ---
+# Texture cache budget in MB (older textures are released above it).
+masseffect_native_textures_mb_max = 128
+# Recheck streamed textures within four frames when the game reuses their guest-memory address.
+masseffect_native_texture_interval_max = 4
+# Recreate the Vulkan pipelines of earlier sessions in the background at startup (list in cache/).
+masseffect_native_pipelines_prewarm = true
+# Prewarm list shipped with the build (pipeline keys, vertex formats and shader fingerprints of this edition's shader
+# package; no game data). Its records are added to the list above, so a first (cold) run compiles them in the
+# background too: Citadel plaza and spacewalk had no 0.5-1.1 s compile hitch left (docs/best-config.md). Relative to
+# the NRO folder; an installed NSP reads it from its RomFS (a copy in its SD folder wins). A missing file only logs a
+# warning. The installer puts the edition's file here under this name.
+masseffect_native_pipelines_shipped_list = "masseffect_prewarm_list.bin"
+# Two threads compile the prewarm list (the second one on a core other than the ring's): the shipped list is done in
+# about half the time.
+masseffect_native_pipelines_prewarm_threads = 2
+# Loading screen instead of background compiles: the first frame waits until the whole list above is prewarmed on
+# every core ("PREPARING SHADERS" and a progress bar), then the cache is saved and play starts with nothing compiling
+# behind it. In the background the two threads held 60-90 % of a core for the whole first quarter hour of play on a
+# cold cache, and cutscenes fell to 8-13 fps (console run 2026-10-24). The first start after an update of the shader
+# package compiles everything (a minute or two); later starts only load the cache (seconds).
+masseffect_native_pipelines_prewarm_blocking = true
+# Pipelines specialized by folded constants are compiled in the background; the draw uses the generic pipeline
+# (same image) until they are ready, so folding no longer adds compiles to the frame (docs/cold-start-hitches.md B).
+masseffect_native_pipelines_async_specialized = 2
+# Per-stage shader cache keys in NVK; needs the patched driver from mesa/.
+masseffect_nvk_cache_per_stage = true
+
+# --- Switch-only paths measured as not worth it: keep off ---
+masseffect_native_resolver_no_copy = false
+masseffect_native_postponed_sky = false
+masseffect_native_no_ps_no_color = false
+masseffect_native_ps_alpha_only = false
+masseffect_shadows_no_vegetation = false
+masseffect_native_pass_shadows_no_load = false
+masseffect_native_lazy_front = false
+masseffect_native_skip_invisibles = false
+# Ring CPU (2026-10-08 Eden Prime cutscene, user run 2: about +10 % in the heaviest windows, image unchanged):
+masseffect_native_cache_textures_between_frames = true
+masseffect_native_texture_inval_by_address = true
+masseffect_native_constants_same_content = true
+masseffect_native_dedupe_hash_after_copy = true
+# Occlusion boxes are not recorded: query mode 0 answers "visible" without measuring them (175-319 per frame there).
+masseffect_native_query_skip_boxes = true
+# Texture recheck only on coherency events (stayed on there: 2.8 GB per 10 s not hashed).
+masseffect_native_texture_coherency = 1
+# Texture caches are dropped only when a resolved texture is created or changes, not on every copy (ring CPU round 2;
+# the first masseffect_native_texture_copy_verify = 4096 cache hits across a copy are still compared with the old path).
+masseffect_native_invalidate_textures_each_copy = false
+masseffect_native_textures_binding_thread = true
+# Indirect-call hot-miss cache in front of the dispatch table (2026-10-08: 67 M hits verified, 0 differences;
+# indirect::Find was ~1.4 % of the game thread in the location tour).
+indirect_dispatch_hot_cache = true
+masseffect_native_textures_pool = false
+
+
+# ----------------------------------------------------------------------------
+#  Startup movies (optional)
+# ----------------------------------------------------------------------------
+# The game checks Coalesced.ini against a SHA-1 table. If you put a Coalesced.ini without the logo movies in
+# game_root (see tools/coalesced.py), give its SHA-1 here so the check accepts it.
+# masseffect_coalesced_sha1 = "0000000000000000000000000000000000000000"
+
+
+# ----------------------------------------------------------------------------
+#  Start-up read preload (optional, off by default; see docs/startup.md)
+# ----------------------------------------------------------------------------
+# The game reads the same files in the same order on every start. Run once with the trace on to record them, then run
+# with the preload on: a background thread reads the recorded ranges ahead of the game (about 0.5 s faster to the title).
+# Never time a run with the trace on.
+# masseffect_io_trace_record = true
+# masseffect_io_preload = true
+
+
+# ----------------------------------------------------------------------------
+#  Streaming read cache (optional, off by default; see docs/streaming-io.md)
+# ----------------------------------------------------------------------------
+# During play the game rereads the same 128 KB pieces of its texture packages from the SD card. The ghost only
+# measures (it stores no data) the hit rate caches of 32-512 MB would get; the cache keeps 32 KB blocks in RAM up to
+# its cap; the read-ahead turns several 128 KB SD reads into one. Under test, one step at a time.
+# masseffect_io_bcache_ghost = true
+# masseffect_io_bcache_mb = 128
+# masseffect_io_bcache_readahead_kb = 512
+# masseffect_io_bcache_async = true
+
+
+# ----------------------------------------------------------------------------
+#  Experimental: keep off (not proven on the console yet)
+# ----------------------------------------------------------------------------
+# Guest memory window mapped for 2 MB blocks (TLB benchmark faster; no frame-rate result yet).
+# guest_memory_large_pages = 0
+# Velocity buffer (k_16_16) emulation mode (docs/image-defects-feros.md section 3).
+# masseffect_native_velocity_16_16 = 0
