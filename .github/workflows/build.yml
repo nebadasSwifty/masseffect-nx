@@ -9,7 +9,7 @@ on:
         required: true
         type: string
       switch2:
-        description: 'Also build the Switch 2 NROs (docs/switch2.md; not yet tested with the game on a console)'
+        description: 'Also build the Switch 2 NROs (docs/switch2.md; the Russian edition has been run on a console)'
         required: false
         type: boolean
         default: false

@@ -43,7 +43,8 @@ In order of how much work they are.
    `masseffect_native_pipelines_prewarm_threads`, the core masks in `sdk/src/ui/switch_perf.cpp`). Find out how many
    cores a homebrew process gets on the Switch 2 (`svcGetInfo` core mask) before changing them; with more cores, the
    ring thread and the UE3 render thread no longer need to share one.
-5. **Settings** (done, not yet measured). `app/masseffect-switch2.toml` is the Switch 2 variant of
+5. **Settings** (done, tested on a console 2026-12-10, Russian edition: 29-48 fps in play at CPU 1101 / GPU 561 MHz;
+   the game thread is the busiest, 70-89 % of a core, with 6 cores available to the process). `app/masseffect-switch2.toml` is the Switch 2 variant of
    `app/masseffect.toml`, with every quality cut of the Switch 1 removed: the game's own 1280x720 (the most the EDRAM
    layout allows), FXAA (the game's 2x MSAA shows black polygons through models), up to 60 fps
    (`masseffect_present_interval = 1`), full shadows, no small-object culling or effect budget. The window is 1920x1080 handheld and docked (`sdk/src/ui/window_switch.cpp`), so FSR
