@@ -1,6 +1,10 @@
 # Contributing
 
-Thanks for your interest in the Mass Effect port. Bug reports, measurements and patches are welcome.
+> [!NOTE]
+> The project is finished and the repository is archived (December 2026): it no longer accepts issues or pull
+> requests. The guidance below is kept for forks.
+
+Thanks for your interest in the Mass Effect port.
 
 ## Before you open an issue
 

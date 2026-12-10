@@ -194,6 +194,14 @@ preempted inside its user exception handler. The native renderer never watches m
   original, and each function has its own setting.
 - Atomics without the global lock and `skip_msr` rely on the 96 audited functions having exactly one atomic pair.
 
+### 22. Class preview holograms missing for the biotic classes (reported, not reproduced)
+
+Issue #10 (USA disc, handheld, v0.2.x): on the Profile Reconstruction screen the Adept and Vanguard previews show only
+the blue biotic glow (the Sentinel one shows its omni-tool), and the reporter also sees missing textures with an Adept
+in play. A package rebuilt in the installer did not change it. No log was attached, so it is not known whether the
+hologram meshes were skipped or drawn wrong. First thing to check: the newest `logs/masseffect_*.log` from a run that
+opens that screen.
+
 ## Fixed, but easy to hit again
 
 | Item | Note |

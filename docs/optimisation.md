@@ -1,5 +1,7 @@
 # How Mass Effect Cinnamon runs at 30 fps on stock clocks
 
+*Merged into masseffect-nx in v0.3.0 (December 2026); written for the Cinnamon fork, so "Cinnamon" below names these changes.*
+
 Mass Effect Cinnamon is a fork of [masseffect-nx](https://github.com/nebadasSwifty/masseffect-nx) by **NebadasSwifty**.
 This page covers what the fork changes so the game holds its 30 fps cap on an unmodified Switch, in handheld mode, at
 the **stock clocks: CPU 1224 MHz and GPU 460.8 MHz**, with no overclock. For how the port itself works (static
