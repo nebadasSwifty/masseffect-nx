@@ -10,6 +10,7 @@
 //   4. Vulkan: device, driver, extensions, features, the formats the renderer uses, limits, memory
 //   5. gyro: six-axis readings while the console is turned (3 s)
 #include <switch.h>
+#define VK_USE_PLATFORM_VI_NN 1
 #include <vulkan/vulkan.h>
 
 #include <cinttypes>
@@ -41,8 +42,10 @@ static void Log(const char* fmt, ...) {
     fputc('\n', g_log);
     fflush(g_log);
   }
-  printf("%s\n", line);
-  consoleUpdate(g_con);
+  if (g_con) {
+    printf("%s\n", line);
+    consoleUpdate(g_con);
+  }
 }
 
 // ---- 1. system ------------------------------------------------------------------------------------------------------
@@ -193,7 +196,11 @@ static void Vulkan() {
   Log("== Vulkan");
   const VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, nullptr, "masseffect-switch2-probe", 1, "rexglue",
                                  1, VK_API_VERSION_1_3};
-  const VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, nullptr, 0, &app, 0, nullptr, 0, nullptr};
+  // The instance extensions the port enables (sdk/src/ui/vulkan/vulkan_instance.cpp).
+  static const char* const kInstanceExts[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_NN_VI_SURFACE_EXTENSION_NAME,
+                                              VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME};
+  const VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, nullptr, 0, &app, 0, nullptr, 3,
+                                    kInstanceExts};
   VkInstance instance;
   VkResult r = vkCreateInstance(&ici, nullptr, &instance);
   if (r != VK_SUCCESS) {
@@ -338,8 +345,12 @@ static void Gyro(PadState& pad) {
   hidGetSixAxisSensorHandles(joy, 2, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyDual);
   HidSixAxisSensorHandle all[4] = {handheld, fullkey, joy[0], joy[1]};
   const char* names[4] = {"handheld", "Pro / full key", "Joy-Con L", "Joy-Con R"};
-  for (auto& h : all) hidStartSixAxisSensor(h);
-  float maxv[4] = {0, 0, 0, 0};
+  for (int i = 0; i < 4; i++) {
+    const Result rc = hidStartSixAxisSensor(all[i]);
+    Log("  start %-15s 0x%X (handle type %u)", names[i], rc, unsigned(all[i].type_value));
+  }
+  float maxv[4] = {0, 0, 0, 0}, acc[4] = {0, 0, 0, 0};
+  u64 first_sn[4] = {0, 0, 0, 0}, last_sn[4] = {0, 0, 0, 0};
   u32 samples[4] = {0, 0, 0, 0};
   u32 styles = 0;
   for (int frame = 0; frame < 180; frame++) {
@@ -348,7 +359,9 @@ static void Gyro(PadState& pad) {
     for (int i = 0; i < 4; i++) {
       HidSixAxisSensorState s;
       if (hidGetSixAxisSensorStates(all[i], &s, 1) == 1) {
-        samples[i]++;
+        if (samples[i]++ == 0) first_sn[i] = s.sampling_number;
+        last_sn[i] = s.sampling_number;
+        acc[i] = fabsf(s.acceleration.x) + fabsf(s.acceleration.y) + fabsf(s.acceleration.z);
         const float m = fabsf(s.angular_velocity.x) + fabsf(s.angular_velocity.y) + fabsf(s.angular_velocity.z);
         if (m > maxv[i]) maxv[i] = m;
       }
@@ -358,11 +371,14 @@ static void Gyro(PadState& pad) {
   for (auto& h : all) hidStopSixAxisSensor(h);
   Log("  pad styles seen 0x%X", styles);
   for (int i = 0; i < 4; i++)
-    Log("  %-15s %u samples, max |angular velocity| %.3f (rev/s)", names[i], samples[i], double(maxv[i]));
+    Log("  %-15s %u samples, sampling number %llu..%llu, max |angular velocity| %.3f, last |acceleration| %.3f",
+        names[i], samples[i], (unsigned long long)first_sn[i], (unsigned long long)last_sn[i], double(maxv[i]),
+        double(acc[i]));
 }
 
 int main(int, char**) {
-  g_con = consoleInit(nullptr);
+  // The on-screen console draws through a framebuffer on the default NWindow, which holds the GPU: with it open,
+  // vkEnumeratePhysicalDevices failed (second run, 2026-12-10). Everything up to Vulkan runs before it, log only.
   g_log = fopen("sdmc:/switch/masseffect-switch2-probe.log", "w");
   padConfigureInput(1, HidNpadStyleSet_NpadStandard);
   hidInitializeNpad();
@@ -373,6 +389,8 @@ int main(int, char**) {
   Cores();
   GuestMemory();
   Vulkan();
+  g_con = consoleInit(nullptr);
+  Log("(system, cores, guest memory and Vulkan are in the log file only)");
   Gyro(pad);
   Log("== done. Press + to exit.");
   while (appletMainLoop()) {
