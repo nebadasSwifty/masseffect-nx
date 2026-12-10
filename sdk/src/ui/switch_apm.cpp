@@ -53,7 +53,9 @@
 
 #include "rex/ui/switch_apm.h"
 
-#if REX_PLATFORM_SWITCH
+// Switch 2 (__SWITCH2__, docs/switch2.md): the performance configuration ids below are Switch 1 values, so nothing is
+// requested there until the Switch 2's own ones are known.
+#if REX_PLATFORM_SWITCH && !defined(__SWITCH2__)
 
 #include <switch.h>
 
@@ -362,16 +364,20 @@ extern "C" void RexSwitchApmWatch(void) {
   }
 }
 
-#else   // !REX_PLATFORM_SWITCH
+#else   // !REX_PLATFORM_SWITCH || __SWITCH2__
 extern "C" void RexSwitchApmRequestGpuMhz(int) {}
 extern "C" void RexSwitchApmAllowRam1600(int) {}
 extern "C" void RexSwitchApmApply(void) {}
 extern "C" void RexSwitchApmWatch(void) {}
-#endif  // REX_PLATFORM_SWITCH
+#endif  // REX_PLATFORM_SWITCH && !__SWITCH2__
 
 
 extern "C" void RexSwitchApmCpuBoost(int mode) {
+#if defined(__SWITCH2__)
+  (void)mode;  // Switch 1 boost modes; on the Switch 2 the system keeps its own clocks
+#else
   if (mode <= 0) return;
   const Result rc = appletSetCpuBoostMode(ApmCpuBoostMode(mode));
   std::fprintf(stderr, "[apm] appletSetCpuBoostMode(%d) -> 0x%X\n", mode, unsigned(rc));
+#endif
 }

@@ -32,14 +32,13 @@ In order of how much work they are.
      flattening on Maxwell). The Switch 2 GPU (T239) is an Ampere, which upstream NVK supports itself. Port only what
      measurements on the Switch 2 ask for; the two pieces that are not GPU-specific are the WSI recovery of a poisoned
      `NWindow` and the GPFIFO tail reservation (`mesa/README.md`), check first whether OunceVK needs them.
-2. **The build.** A second target next to `switch`: the Switch 2 toolchain, `portlibs/switch2` and
-   `$DEVKITPRO/libounce/lib` instead of `portlibs/switch` and `libnx/lib` (`sdk/cmake/rexglue_switch.cmake` lines 15-33),
-   and OunceVK's `libvulkan.a` instead of `MESA_SDK` in `tools/build_nro.sh` (its symbol check at line 107 reads the
-   driver archive). The Docker image of the build becomes the devkit's.
+2. **The build.** Done: `SWITCH2=1 tools/build_nro.sh` (see "Building the Switch 2 NRO" below).
+   `-DREXGLUE_SWITCH2=ON` in `tools/switch/cmake/switch-devkitA64.cmake` takes libounce instead of libnx, puts
+   `portlibs/switch2` before `portlibs/switch`, uses libounce's CPU flags (`switch2_cpu.mk`, Cortex-A78C) and defines
+   `__SWITCH2__`; `sdk/cmake/rexglue_switch.cmake` then links OunceVK's `libvulkan.a` (`$DEVKITPRO/portlibs/switch2`).
 3. **Clocks.** `sdk/src/ui/switch_apm.cpp` requests the Switch 1 performance configurations (`0x92220007`/`0x92220008`,
-   GPU 460.8 MHz handheld) and the CPU boost mode. These ids are Switch 1 values: on the Switch 2 the request should be
-   left out (`masseffect_switch_ram_1600 = false`, no `RexSwitchApmRequestGpuMhz`) until its own configurations are
-   known.
+   GPU 460.8 MHz handheld) and the CPU boost mode. These ids are Switch 1 values: with `__SWITCH2__` the APM requests and
+   the boost mode compile to nothing (done), until the Switch 2's own configurations are known.
 4. **Cores and threads.** The tuning assumes 3 application cores (`masseffect_exclusive_core`,
    `masseffect_native_pipelines_prewarm_threads`, the core masks in `sdk/src/ui/switch_perf.cpp`). Find out how many
    cores a homebrew process gets on the Switch 2 (`svcGetInfo` core mask) before changing them; with more cores, the
@@ -59,9 +58,29 @@ In order of how much work they are.
    (libounce 20261127, ouncevk 20261123.1, libkaihen 20261201.1): the colour cycles, the log says
    `Swapchain: 1280x720, 3 images`. Build it from a path without spaces: the devkit rules break on one.
 2. Add the `switch2` build target (items 1 and 2) and build the NRO against OunceVK with the clock requests off.
+   **Build target done 2026-12-10**; the NRO itself is built where the game's generated code is (the build runner).
 3. First console run: does it start, does `vkCreateInstance` succeed (`sdk/src/ui/vulkan/vulkan_instance.cpp`), the
    swapchain on the `NWindow`, the title screen. The logs are the same as on the Switch 1 (docs/measuring.md).
 4. Then cores, resolution and the driver patch, each measured.
+
+## Building the Switch 2 NRO
+
+Same inputs as the Switch 1 build (docs/building.md: third-party sources, `tools/codegen.sh` with your disc), but no
+Mesa SDK:
+
+```sh
+SWITCH2=1 tools/build_nro.sh                 # English: out/nx-switch2/masseffect-nx.nro
+SWITCH2=1 tools/edition.sh ru build          # Russian: out/nx-ru-switch2/masseffect-nx-rus.nro
+```
+
+The first run builds the Docker image `masseffect-nx-build-switch2:<commit>` (devkitpro/devkita64, devkitA64 updated
+as libounce needs, glslang, and the ounce packages from ounce-devkit's `install.sh` at `OUNCE_DEVKIT_COMMIT`). The
+generated game code is the same for both consoles, so no new codegen is needed. On the console the files go where the
+Switch 1 ones go (`sdmc:/switch/masseffect-nx/`), and the NRO is started from hbmenu (hold R on a native game).
+
+Without Docker, with devkitPro and the ounce devkit installed on the machine, configure `app/` with
+`-DCMAKE_TOOLCHAIN_FILE=tools/switch/cmake/switch-devkitA64.cmake -DREXGLUE_SWITCH2=ON` (the
+`REXGLUE_SWITCH_NVK_SDK` default is then `$DEVKITPRO/portlibs/switch2`).
 
 A Switch 2 with kaiHEN is available for the console runs (December 2026). The shader package does not change: it holds SPIR-V,
 which OunceVK compiles for its GPU.

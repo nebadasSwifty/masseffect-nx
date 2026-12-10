@@ -11,8 +11,23 @@
 #==========================================================
 include_guard(GLOBAL)
 
-set(REXGLUE_SWITCH_NVK_SDK "" CACHE PATH
-    "portlibs/switch directory of the Mesa Horizon SDK (static NVK driver)")
+# libnx or, for the Switch 2 (REXGLUE_SWITCH2, docs/switch2.md), libounce; set by the toolchain file.
+if(NOT REXGLUE_SWITCH_NX_ROOT)
+    set(REXGLUE_SWITCH_NX_ROOT "${DEVKITPRO}/libnx")
+    set(REXGLUE_SWITCH_PORTLIBS "${DEVKITPRO}/portlibs/switch")
+endif()
+set(_rexglue_switch_portlib_dirs)
+foreach(_p IN LISTS REXGLUE_SWITCH_PORTLIBS)
+    list(APPEND _rexglue_switch_portlib_dirs "${_p}/lib")
+endforeach()
+
+set(_rexglue_nvk_default "")
+if(REXGLUE_SWITCH2)
+    # OunceVK, installed with the ounce devkit.
+    set(_rexglue_nvk_default "${DEVKITPRO}/portlibs/switch2")
+endif()
+set(REXGLUE_SWITCH_NVK_SDK "${_rexglue_nvk_default}" CACHE PATH
+    "portlibs/switch directory of the Mesa Horizon SDK (static NVK driver); Switch 2: portlibs/switch2 (OunceVK)")
 if(NOT EXISTS "${REXGLUE_SWITCH_NVK_SDK}/lib/libvulkan.a")
     message(FATAL_ERROR
         "REXGLUE_SWITCH_NVK_SDK must point at <mesa-...-horizon-sdk>/opt/devkitpro/portlibs/switch "
@@ -29,12 +44,17 @@ if(NOT TARGET rex::nvk)
     add_library(rex::nvk ALIAS rexglue_switch_nvk)
     target_link_directories(rexglue_switch_nvk INTERFACE
         "${REXGLUE_SWITCH_NVK_SDK}/lib"
-        "${DEVKITPRO}/portlibs/switch/lib"
-        "${DEVKITPRO}/libnx/lib")
-    target_link_libraries(rexglue_switch_nvk INTERFACE
-        vulkan expat zstd z nx
-        vulkan expat zstd z nx
-        stdc++ m)
+        ${_rexglue_switch_portlib_dirs}
+        "${REXGLUE_SWITCH_NX_ROOT}/lib")
+    if(REXGLUE_SWITCH2)
+        # OunceVK's libvulkan.a is one relocatable object that needs only libounce (-lnx).
+        target_link_libraries(rexglue_switch_nvk INTERFACE vulkan nx vulkan nx stdc++ m)
+    else()
+        target_link_libraries(rexglue_switch_nvk INTERFACE
+            vulkan expat zstd z nx
+            vulkan expat zstd z nx
+            stdc++ m)
+    endif()
     target_link_options(rexglue_switch_nvk INTERFACE -pthread)
 endif()
 
@@ -137,7 +157,7 @@ function(rexglue_switch_add_nro target_name)
         endif()
     endif()
     if(NOT ARG_ICON)
-        set(ARG_ICON "${DEVKITPRO}/libnx/default_icon.jpg")
+        set(ARG_ICON "${REXGLUE_SWITCH_NX_ROOT}/default_icon.jpg")
     endif()
 
     find_program(REXGLUE_NACPTOOL nacptool HINTS "${DEVKITPRO}/tools/bin" NO_DEFAULT_PATH REQUIRED)

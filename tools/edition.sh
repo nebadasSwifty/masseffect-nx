@@ -98,8 +98,10 @@ case "$STEP" in
       MESA_DIR_NAME=mesa-sdk; if [[ "${MESA_OPT:-}" =~ ^[Oo]?1$ ]]; then MESA_DIR_NAME=mesa-sdk-o1; fi
       ( cd "$W" && MESA_SDK="${MESA_SDK:-$( [[ -d "$ROOT/out/$MESA_DIR_NAME" ]] && echo "$ROOT/out/$MESA_DIR_NAME" || echo "$ROOT/../$MESA_DIR_NAME" )}" bash tools/build_nro.sh )
       if [[ "$ID" != en ]]; then
-        mkdir -p "$ROOT/out/nx-$ID"; cp -f "$W/out/nx/masseffect-nx.nro" "$ROOT/out/nx-$ID/$NRO_NAME.nro" 2>/dev/null \
-          && echo "== NRO: $ROOT/out/nx-$ID/$NRO_NAME.nro"
+        # SWITCH2=1 (tools/build_nro.sh): the Switch 2 build lands in out/nx-switch2, copied to out/nx-<id>-switch2.
+        S2=""; [[ "${SWITCH2:-0}" == 1 ]] && S2="-switch2"
+        mkdir -p "$ROOT/out/nx-$ID$S2"; cp -f "$W/${NRO_OUT:-out/nx$S2}/masseffect-nx.nro" "$ROOT/out/nx-$ID$S2/$NRO_NAME.nro" 2>/dev/null \
+          && echo "== NRO: $ROOT/out/nx-$ID$S2/$NRO_NAME.nro"
       fi
     fi ;;
   *) echo "unknown step '$STEP'" >&2; exit 1 ;;
