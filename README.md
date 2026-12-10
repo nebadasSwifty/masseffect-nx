@@ -13,8 +13,12 @@ Rather than emulating the Xbox 360 hardware at runtime, the original PowerPC mac
 > **The project is closed (December 2026) for family reasons.** There will be no further releases or fixes. Thank you
 > all for your kind words and support!
 >
+> Anyone is welcome to continue the development in forks: the code stays here under its licences.
+>
 > **Проект закрыт (декабрь 2026) по семейным обстоятельствам.** Новых версий и исправлений не будет. Спасибо всем за
 > добрые слова и поддержку!
+>
+> Разработку можно свободно продолжать в форках: код остаётся здесь под своими лицензиями.
 >
 > | Console | State of the last release, v0.3.0 |
 > |---|---|

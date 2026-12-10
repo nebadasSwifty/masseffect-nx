@@ -35,7 +35,7 @@ export const TRANSLATIONS = {
     pkg_warn_continue: 'You can continue anyway; the rest of the game is not affected.',
     pkg_warn_blocked: 'Creating the package is disabled while these files are broken (packageCheck.block in config.js).',
 
-    closed_notice: 'The project is closed for family reasons: there will be no further releases or fixes. Thank you all for your kind words and support!',
+    closed_notice: 'The project is closed for family reasons: there will be no further releases or fixes. Thank you all for your kind words and support! Anyone is welcome to continue the development in forks.',
     console_label: 'Which console is this for?',
     console_switch2_name: 'Nintendo Switch 2 (experimental)',
     console_pick_first: 'Choose your console in step 1: Nintendo Switch and Nintendo Switch 2 need different builds.',
@@ -250,7 +250,7 @@ export const TRANSLATIONS = {
     pkg_warn_continue: 'Можно продолжить: остальная игра от этого не пострадает.',
     pkg_warn_blocked: 'Создание пакета отключено, пока эти файлы повреждены (packageCheck.block в config.js).',
 
-    closed_notice: 'Проект закрыт по семейным обстоятельствам: новых версий и исправлений не будет. Спасибо всем за добрые слова и поддержку!',
+    closed_notice: 'Проект закрыт по семейным обстоятельствам: новых версий и исправлений не будет. Спасибо всем за добрые слова и поддержку! Разработку можно свободно продолжать в форках.',
     console_label: 'Для какой консоли пакет?',
     console_switch2_name: 'Nintendo Switch 2 (экспериментально)',
     console_pick_first: 'Выберите консоль в шаге 1: для Nintendo Switch и Nintendo Switch 2 нужны разные сборки.',

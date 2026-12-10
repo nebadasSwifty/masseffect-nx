@@ -1,6 +1,8 @@
 **The project is closed for family reasons. This is the last release. Thank you all for your kind words and support!**
+Anyone is welcome to continue the development in forks: the code stays here under its licences.
 
 **Проект закрыт по семейным обстоятельствам. Это последний релиз. Спасибо всем за добрые слова и поддержку!**
+Разработку можно свободно продолжать в форках: код остаётся здесь под своими лицензиями.
 
 Native port of Mass Effect (Xbox 360) for Nintendo Switch and Nintendo Switch 2 (experimental, kaiHEN).
 
