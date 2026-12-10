@@ -47,9 +47,18 @@ export const CONFIG = {
     toml: 'masseffect.toml',
   },
 
+  // The consoles the page can build a package for; the user picks one (nothing is preselected). The two take
+  // different programs and settings (docs/switch2.md); game files and the shader package are the same.
+  //   nroKey: the editions[] field with this console's release asset. toml: this console's settings asset (installed
+  //   as files.toml). nsp: whether the installable NSP is offered (kaiHEN on the Switch 2 starts NROs from hbmenu).
+  consoles: [
+    { id: 'switch1', name: 'Nintendo Switch', nroKey: 'nro', toml: 'masseffect.toml', nsp: true },
+    { id: 'switch2', name: 'Nintendo Switch 2', nroKey: 'nroSwitch2', toml: 'masseffect-switch2.toml', nsp: false },
+  ],
+
   // Known game editions, recognised by the SHA-256 of default.xex. Only editions listed here can be installed:
   // the NRO is the recompiled program of one exact default.xex.
-  //   nro: the asset name in the release (and in siteDir) of the build for this edition.
+  //   nro, nroSwitch2: the asset names in the release (and in siteDir) of this edition's builds (consoles[]).
   //   prewarmList: the asset name of this edition's shipped pipeline prewarm list (app/prewarm/, made by
   //        tools/extract_prewarm_list.py; it holds fingerprints of this edition's own shaders, so each edition has
   //        its own). Optional: a release without it installs without it (a warning in the log).
@@ -70,6 +79,7 @@ export const CONFIG = {
         entryPoint: 0x828121D0,
       },
       nro: 'masseffect-nx.nro',
+      nroSwitch2: 'masseffect-nx-switch2.nro',
       prewarmList: 'masseffect_prewarm_list-en.bin',
       nsp: { titleId: '01a5eec700020000', dataDir: 'sdmc:/switch/masseffect-nx-en' },
     },
@@ -88,6 +98,7 @@ export const CONFIG = {
         entryPoint: 0x82812A00,
       },
       nro: 'masseffect-nx-rus.nro',
+      nroSwitch2: 'masseffect-nx-rus-switch2.nro',
       prewarmList: 'masseffect_prewarm_list-ru.bin',
       nsp: { titleId: '01a5eec700010000', dataDir: 'sdmc:/switch/masseffect-nx' },
     },

@@ -20,7 +20,7 @@
 // files go to the content folder of the runtime, and masseffect.toml gets dlc_enable = true. See docs/dlc.md.
 import { ZipWriter } from './zip.js';
 import { planGameFiles, scanCandidates, sha256Hex } from './plan.js';
-import { buildNsp, metadataFromNsp, PartsReader, sourceFromBytes, PackError, checkUpdateTitle } from './nsp.js?v=0.3.4';
+import { buildNsp, metadataFromNsp, PartsReader, sourceFromBytes, PackError, checkUpdateTitle } from './nsp.js?v=0.3.5';
 
 export class Cancelled extends Error {
   constructor() { super('Cancelled'); this.name = 'Cancelled'; }
@@ -216,7 +216,7 @@ export async function fetchBuild(config, edition, { baseUrl, fetchImpl = fetch, 
   }
   const files = [
     { key: 'nro', label: edition.nro, url: abs(config.build.siteDir + edition.nro, baseUrl), manifestName: edition.nro },
-    { key: 'toml', label: config.files.toml, url: abs(config.build.toml, baseUrl), manifestName: config.files.toml },
+    { key: 'toml', label: config.build.toml, url: abs(config.build.toml, baseUrl), manifestName: config.build.tomlAsset ?? config.files.toml },
   ];
   const list = edition.prewarmList;
   if (!list || !config.files.prewarmList) {

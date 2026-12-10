@@ -1,17 +1,18 @@
 // The page: picks the source, shows the detected edition, runs the pipeline with progress.
-import { CONFIG } from '../config.js?v=0.3.4';
-import { sourceFromIso, sourceFromFileList, sourceFromDirectoryHandle, sourceFromDataTransfer, inspectDisc, auditPackages, classifyAudit, knownBadFor } from './source.js?v=0.3.4';
+import { CONFIG } from '../config.js?v=0.3.5';
+import { sourceFromIso, sourceFromFileList, sourceFromDirectoryHandle, sourceFromDataTransfer, inspectDisc, auditPackages, classifyAudit, knownBadFor } from './source.js?v=0.3.5';
 import { planGameFiles, formatBytes } from './plan.js';
 import { openSink, describeSinkSupport, cleanStaleTemporaryFiles } from './sink.js';
-import { run, Cancelled, UserError, stageIds, stagesFor } from './pipeline.js?v=0.3.4';
-import { initLanguage, getLanguage, setLanguage, t } from './i18n.js?v=0.3.4';
+import { run, Cancelled, UserError, stageIds, stagesFor } from './pipeline.js?v=0.3.5';
+import { initLanguage, getLanguage, setLanguage, t } from './i18n.js?v=0.3.5';
 import {
   parseProdKeys, forgetKeys, estimateNspBytes, estimateProgramUpdateBytes, parseBaseMetadata, nextUpdateVersion,
   withLastUpdateVersion, pythonJson, inspectBaseNsp, PartsReader,
-} from './nsp.js?v=0.3.4';
-import { openNspSink, nspSinkSupport, saveTextFile } from './nsp_sink.js?v=0.3.4';
-import { findPermittedSwitch, requestSwitch, WebUsbTransport, USB_VENDOR_ID, USB_PRODUCT_ID } from './usb_install.js?v=0.3.4';
+} from './nsp.js?v=0.3.5';
+import { openNspSink, nspSinkSupport, saveTextFile } from './nsp_sink.js?v=0.3.5';
+import { findPermittedSwitch, requestSwitch, WebUsbTransport, USB_VENDOR_ID, USB_PRODUCT_ID } from './usb_install.js?v=0.3.5';
 import { openStfs, verifyStfs } from './stfs.js';
+import { forConsole, isPublished } from './console.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -41,6 +42,8 @@ const state = {
   // Installable NSP: keys (only the two the package needs, in memory, dropped on pagehide), the kind, the output
   // form, and the base of an update ({ meta, name, metaName } or { parts, name, metaName, info }).
   nsp: { keys: null, kind: 'full', out: 'file', base: null },
+  // The console the package is for (config.consoles id, null until picked) and the release assets of the site.
+  console: null, assets: null,
 };
 
 /** Localized duration for the page (same rounding as formatDuration in plan.js). */
@@ -486,6 +489,7 @@ function showCreate() {
   const info = $('create-info');
   const card = (label, value) => el('div', { className: 'info-card' }, el('span', { textContent: label }), el('b', { textContent: value }));
   const lines = [
+    ...consoleNotices(),
     el('div', { className: 'info-cards' },
       card(t('card_game_files'), `${d.plan.copy.length.toLocaleString('en-US')} · ${formatBytes(d.plan.copyBytes)}`),
       card(t('card_dlc'), state.dlc.length ? t('card_dlc_value', { count: state.dlc.length, bytes: formatBytes(dlcBytes()) }) : t('card_dlc_none')),
@@ -498,13 +502,15 @@ function showCreate() {
     lines.push(el('div', { className: 'notice err', textContent: t('memory_warning', { size: formatBytes(fullBytes) }) }));
   }
   info.replaceChildren(...lines);
+  const picked = CONFIG.consoles.find((c) => c.id === state.console);
+  $('nsp-option').hidden = picked ? !picked.nsp : false;
   $('step-create').hidden = false;
   setButtons(true);
   updateWizard();
 }
 
 function setButtons(enabled) {
-  const ok = enabled && !state.running && !state.dlcBusy && !envProblems().problems.length;
+  const ok = enabled && !state.running && !state.dlcBusy && !envProblems().problems.length && consoleReady();
   $('create-full').disabled = !ok;
   $('create-update').disabled = !ok;
   const n = state.nsp;
@@ -514,6 +520,38 @@ function setButtons(enabled) {
   for (const id of ['nsp-keys-pick', 'nsp-base-pick', 'nsp-update-data', 'nsp-update-version', 'nsp-update-usb']) $(id).disabled = state.running;
   for (const r of document.querySelectorAll('input[name=nsp-kind], input[name=nsp-out]')) r.disabled = state.running;
 }
+
+// ---- console choice ----------------------------------------------------------------------------------------------
+function consoleReady() {
+  return Boolean(state.console && state.disc?.edition && isPublished(CONFIG, state.disc.edition, state.console, state.assets));
+}
+
+/** What stands in the way of creating: no console picked, or the release has no build for it. */
+function consoleNotices() {
+  if (!state.console) return [el('div', { className: 'notice warn', textContent: t('console_pick_first') })];
+  if (!consoleReady()) {
+    const box = el('div', { className: 'notice warn' }, el('p', { textContent: t('console_unpublished', { name: CONFIG.consoles.find((c) => c.id === state.console).name }) }));
+    if (state.console === 'switch2') box.append(el('p', {}, el('a', { href: `${CONFIG.project.repoUrl}/blob/main/docs/switch2.md`, textContent: t('console_switch2_build') })));
+    return [box];
+  }
+  return state.console === 'switch2' ? [el('div', { className: 'notice', textContent: t('console_switch2_note') })] : [];
+}
+
+for (const r of document.querySelectorAll('input[name=console]')) {
+  r.addEventListener('change', () => {
+    if (!r.checked || state.running) return;
+    state.console = r.value;
+    $('result').hidden = true;
+    if (state.disc && !$('step-create').hidden) showCreate();
+  });
+}
+// A page restored by the browser may keep a radio button checked.
+state.console = document.querySelector('input[name=console]:checked')?.value ?? null;
+
+fetch(new URL(CONFIG.build.manifest, new URL('.', location.href)), { cache: 'no-cache' })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((m) => { state.assets = m?.assets ?? null; if (state.disc && !$('step-create').hidden) showCreate(); })
+  .catch(() => {});
 
 // ---- installable NSP (experimental; docs/full-nsp.md) -------------------------------------------------------------
 // The keys are read with the browser's file access, never uploaded, stored or logged; only header_key and
@@ -941,7 +979,7 @@ function log(text, level = 'info') {
 
 function createWorker(kind) {
   const file = { scan: 'scan', shader: 'shader', pack: 'pack' }[kind];
-  return new Worker(new URL(`./workers/${file}.worker.js?v=0.3.4`, import.meta.url), { type: 'module' });
+  return new Worker(new URL(`./workers/${file}.worker.js?v=0.3.5`, import.meta.url), { type: 'module' });
 }
 
 async function start(mode) {
@@ -968,7 +1006,7 @@ async function startRun(job) {
   setButtons(false);
   renderDlc();
   for (const id of ['pick', 'create-full', 'create-update', 'dlc-pick', 'create-nsp', 'create-nsp-update']) $(id).disabled = true;
-  document.querySelectorAll('input[name=format]').forEach((r) => (r.disabled = true));
+  document.querySelectorAll('input[name=format], input[name=console]').forEach((r) => (r.disabled = true));
   $('result').hidden = true;
   state.outcome = null;
   $('progress').hidden = false;
@@ -990,14 +1028,15 @@ async function startRun(job) {
     ? (job.nsp.kind === 'full' ? 'full NSP' : job.nsp.programOnly ? `NSP update ${job.nsp.version} (program only)` : `NSP update ${job.nsp.version} with game data`)
     : (mode === 'full' ? 'full install' : 'update');
   const where = { file: 'straight to the chosen file', split: 'a FAT32 split folder', opfs: 'temporary storage, then download', usb: 'nowhere: served to the Switch over USB' }[sink.kind] ?? 'in memory';
-  log(`Mode: ${what}; edition ${d.edition.name}; ${dlc.length ? `${dlc.length} DLC package(s)` : 'no DLC'}; saving as ${name} (${where}).`);
+  log(`Mode: ${what}; console ${state.console}; edition ${d.edition.name}; ${dlc.length ? `${dlc.length} DLC package(s)` : 'no DLC'}; saving as ${name} (${where}).`);
   log(`Source: ${d.source.label} (${d.source.detail}).`);
   for (const line of d.source.log ?? []) log(line);
   for (const line of d.packages?.log ?? []) log(line, d.packages.bad.length || d.packages.duplicates.length ? 'warn' : 'info');
 
   try {
+    const target = forConsole(CONFIG, d.edition, state.console);
     const result = await run({
-      config: CONFIG, edition: d.edition, files: d.files, dlc, mode, sink, createWorker, output, nsp: job.nsp,
+      config: target.config, edition: target.edition, files: d.files, dlc, mode, sink, createWorker, output, nsp: job.nsp,
       baseUrl: new URL('.', location.href).href, signal: state.abort.signal, onProgress, onLog: log,
     });
     state.stages.forEach((id) => markDone(rows[id]));
@@ -1010,6 +1049,7 @@ async function startRun(job) {
       el('p', {}, el('strong', { textContent: t('result_ready', { name }) }), ' ', t('result_size', { size: formatBytes(result.zipBytes) })),
       el('p', { textContent: result.sinkResult === 'saved' ? t('result_saved_file') : t('result_saved_download') }),
       el('p', { innerHTML: t('result_extract') }),
+      ...(state.console === 'switch2' ? [el('p', { textContent: t('result_switch2') })] : []),
       ...(dlc.length ? [el('p', { textContent: t('result_dlc', { count: dlc.length }) })] : []),
       shadersSummary(result.shaders),
     ]);
@@ -1034,7 +1074,7 @@ async function startRun(job) {
     state.running = false;
     state.abort = null;
     $('pick').disabled = false;
-    document.querySelectorAll('input[name=format]').forEach((r) => (r.disabled = false));
+    document.querySelectorAll('input[name=format], input[name=console]').forEach((r) => (r.disabled = false));
     setButtons(true);
     renderDlc();
     renderNsp();

@@ -229,6 +229,7 @@ pre.tree { max-height: none; }
 .nsp-option > summary { cursor: pointer; color: var(--muted); }
 .nsp-option[open] > summary { color: var(--bright); }
 .nsp-option .seg { margin-top: 14px; }
+.console-seg { margin-bottom: 18px; }
 .nsp-field { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; margin-top: 14px; }
 .nsp-field .status { margin: 0; flex: 1 1 240px; }
 .nsp-panel { margin-top: 6px; padding-left: 14px; border-left: 2px solid var(--line-strong); }

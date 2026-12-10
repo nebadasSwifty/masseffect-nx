@@ -170,6 +170,14 @@ are `stagesFor(output, nsp)`.
 * **Speed** (Chromium, M-series Mac, data in memory): pass 1 ~890 MB/s, pass 2 ~260 MB/s (the JS SHA-256 of the
   whole NCA); for 8.7 GB roughly 45 s of CPU plus the reads and the disk write.
 
+## Consoles
+
+The page asks which console the package is for (`consoles` in `config.js`; nothing is preselected). A console takes the
+edition's NRO named by its `nroKey` and its own settings asset (`masseffect.toml` or `masseffect-switch2.toml`); both
+are installed as `masseffect-nx.nro` and `masseffect.toml`. The game files and the shader package are the same. A
+release may lack the Switch 2 assets (or one edition's): the page then says so and does not build. The installable NSP
+is offered for the Switch 1 only.
+
 ## Which disc files go to `game_root/`
 
 Everything, except the entries of `config.js` -> `disc.skip`:

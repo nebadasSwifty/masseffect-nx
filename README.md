@@ -16,7 +16,7 @@ Rather than emulating the Xbox 360 hardware at runtime, the original PowerPC mac
 > | Console | State |
 > |---|---|
 > | **Switch 1** | The whole game is playable. The last released build is **v0.2.1**, tested on a console. The source has since taken the work of [Mass Effect Cinnamon](https://github.com/jvankooo/masseffect-cinnamon) by jvankooo; that newer state builds (checked with the Russian edition) but has **not** been run on a Switch 1 here. Cinnamon's author measured a mean of 28.9 FPS in handheld mode on stock clocks (English edition, [docs/optimisation.md](docs/optimisation.md)). |
-> | **Switch 2** | Experimental, runs under kaiHEN ([docs/switch2.md](docs/switch2.md)). The Russian edition was played on a console: 1080p output, 29-48 FPS. The English edition, gyro aiming, touch, long sessions and the disc change were not checked. No NRO is released: build it yourself. |
+> | **Switch 2** | Experimental, runs under kaiHEN ([docs/switch2.md](docs/switch2.md)). The Russian edition was played on a console: 1080p output, 29-48 FPS. The English edition, gyro aiming, touch, long sessions and the disc change were not checked. The release has the Russian build only. |
 >
 > What is left unsolved: [docs/known-issues.md](docs/known-issues.md).
 
@@ -25,6 +25,17 @@ Rather than emulating the Xbox 360 hardware at runtime, the original PowerPC mac
 > This repository contains no game assets, copyrighted audio, video, or textures. You must supply your own copy of the Xbox 360 disc: either an uncompressed image (`.iso` / `.xiso`), multi-disc images (Disc 1 + Disc 2), or an extracted folder structure with `default.xex`. Currently, supported releases include **Mass Effect (USA, Europe) (En,Es,Pl) (Rev 1)** and **Mass Effect (Russian Edition - 1C)** (supporting full Russian voiceover and text). Check [docs/editions.md](docs/editions.md) and [docs/russian-edition.md](docs/russian-edition.md) for edition hashes, setup details, and instructions for other regional releases.
 
 ## Installation
+
+**Which build is yours.** The program differs by console and by the edition of your disc; there is no single NRO for
+all. The installer page asks for the console and recognises the edition from the disc.
+
+| File in the release | Console | Disc |
+|---|---|---|
+| `masseffect-nx.nro` | Switch 1 | English (USA, Europe, Rev 1) |
+| `masseffect-nx-rus.nro` | Switch 1 | Russian (1C) |
+| `masseffect-nx-rus-switch2.nro` | Switch 2, kaiHEN | Russian (1C) |
+
+There is no English Switch 2 build in the release: it can be built from your own disc ([docs/switch2.md](docs/switch2.md)).
 
 You can assemble your complete Switch installation package entirely in your desktop browser using the client-side installer: **https://nebadasswifty.github.io/masseffect-nx/** (available in English and Russian).
 
