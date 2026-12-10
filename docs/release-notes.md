@@ -1,4 +1,20 @@
-Native Nintendo Switch port of Mass Effect (Xbox 360). The project is archived; Switch 2 support is experimental (docs/switch2.md).
+**The project is closed for family reasons. This is the last release. Thank you all for your kind words and support!**
+Anyone is welcome to continue the development in forks: the code stays here under its licences.
+
+**Проект закрыт по семейным обстоятельствам. Это последний релиз. Спасибо всем за добрые слова и поддержку!**
+Разработку можно свободно продолжать в форках: код остаётся здесь под своими лицензиями.
+
+Native port of Mass Effect (Xbox 360) for Nintendo Switch and Nintendo Switch 2 (experimental, kaiHEN).
+
+| File | Console | Disc | Run on a console |
+|---|---|---|---|
+| `masseffect-nx.nro` | Switch 1 | English | no |
+| `masseffect-nx-rus.nro` | Switch 1 | Russian (1C) | no |
+| `masseffect-nx-switch2.nro` | Switch 2 | English | no |
+| `masseffect-nx-rus-switch2.nro` | Switch 2 | Russian (1C) | yes |
+
+The Switch 1 builds that were tested on a console are in [v0.2.1](https://github.com/nebadasSwifty/masseffect-nx/releases/tag/v0.2.1).
+Get your package from [the installer](https://nebadasSwifty.github.io/masseffect-nx/): choose your console there.
 
 ### What's Changed in v0.3.0
 
@@ -25,8 +41,8 @@ This release merges [Mass Effect Cinnamon](https://github.com/jvankooo/masseffec
   game's languages, for store front-ends such as PortZone (#9).
 - The NRO and the shader tools build on Windows (`tools/build_nro.ps1`, docs/building.md).
 
-**Russian edition:** the same changes with the guest addresses translated; not yet run on a Russian console. If it
-misbehaves, the v0.2.1 NRO with its `masseffect.toml` is still in the releases.
+**Switch 2** (new, experimental): built with the ounce devkit, 1080p output, up to 60 FPS, its own settings
+(`masseffect-switch2.toml`). Details: [docs/switch2.md](docs/switch2.md).
 
 **How to update:** build the package again in [the installer](https://nebadasSwifty.github.io/masseffect-nx/) and replace
 the files on the SD card, **including `masseffect.toml`** (the old one keeps 960x544 and the old settings).

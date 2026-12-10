@@ -10,7 +10,7 @@
 <link rel="preload" href="assets/fonts/GolosText-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/RussoOne-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="assets/icon.jpg">
-<link rel="stylesheet" href="style.css?v=0.3.4">
+<link rel="stylesheet" href="style.css?v=0.3.5">
 </head>
 <body>
 <a class="skip-link" href="#main" data-i18n="skip_link">Skip to content</a>
@@ -46,12 +46,18 @@
     Make the SD card package of the Mass Effect port from <strong>your own copy</strong> of the Xbox 360 game.
     Everything runs in this browser tab: <strong>your game files never leave your computer.</strong>
   </p>
+  <div class="notice warn" id="closed-notice" data-i18n="closed_notice">The project is closed for family reasons: there will be no further releases or fixes. Thank you all for your kind words and support! Anyone is welcome to continue the development in forks.</div>
   <div id="env-warning" class="notice warn" hidden></div>
 
 
   <!-- Step 1 -->
   <section class="card" id="step-source">
     <h2><span class="num">1</span> <span data-i18n="step_1_title">Choose your game</span></h2>
+    <p class="hint" id="console-label" data-i18n="console_label">Which console is this for?</p>
+    <div class="seg console-seg" role="radiogroup" aria-labelledby="console-label">
+      <label><input type="radio" name="console" value="switch1"> <span>Nintendo Switch</span></label>
+      <label><input type="radio" name="console" value="switch2"> <span data-i18n="console_switch2_name">Nintendo Switch 2 (experimental)</span></label>
+    </div>
     <div class="seg" role="radiogroup" aria-label="Game format">
       <label><input type="radio" name="format" value="iso" checked> <span data-i18n="format_iso">Disc image (.iso)</span></label>
       <label><input type="radio" name="format" value="folder"> <span data-i18n="format_folder">XEX format (folder)</span></label>
@@ -225,6 +231,6 @@
   <a href="#credits" data-i18n="footer_credits">Credits</a> · <a href="THIRD_PARTY_NOTICES.md" data-i18n="footer_notices">Third-party notices</a> · <span data-i18n="footer_disclaimer">Not affiliated with BioWare, Electronic Arts or Nintendo.</span>
 </footer>
 
-<script type="module" src="js/app.js?v=0.3.4"></script>
+<script type="module" src="js/app.js?v=0.3.5"></script>
 </body>
 </html>

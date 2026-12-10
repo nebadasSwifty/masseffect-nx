@@ -66,6 +66,8 @@ if [ -n "$releases" ]; then
   done
   # Settings must belong to the same release as the executable.
   [ ! -f "$releases/masseffect.toml" ] || cp "$releases/masseffect.toml" "$out/masseffect.toml"
+  # The Switch 2 build is optional in a release: without it the page says there is none (installer/config.js).
+  [ ! -f "$releases/masseffect-switch2.toml" ] || cp "$releases/masseffect-switch2.toml" "$out/masseffect-switch2.toml"
 fi
 if [ "$strict" -eq 1 ]; then
   [ "$n" -eq 8 ] || { echo 'error: incomplete WebAssembly toolchain' >&2; exit 1; }
@@ -84,6 +86,7 @@ if [ "$strict" -eq 1 ]; then
   done
 fi
 cp "$out/masseffect.toml" "$out/releases/.toml-for-manifest"
+[ ! -f "$out/masseffect-switch2.toml" ] || cp "$out/masseffect-switch2.toml" "$out/releases/.toml2-for-manifest"
 python3 - "$out" "${RELEASE_TAG:-}" <<'PY'
 import hashlib, json, os, sys
 out, tag = sys.argv[1], sys.argv[2]
@@ -91,9 +94,10 @@ assets = {}
 rel = os.path.join(out, "releases")
 for name in sorted(os.listdir(rel)):
     path = os.path.join(rel, name)
-    if name == ".toml-for-manifest":
+    if name in (".toml-for-manifest", ".toml2-for-manifest"):
         data = open(path, "rb").read()
-        assets["masseffect.toml"] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        asset = "masseffect.toml" if name == ".toml-for-manifest" else "masseffect-switch2.toml"
+        assets[asset] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
         os.remove(path)
     elif name.endswith((".nro", ".nsp")) or (name.startswith("masseffect_prewarm_list-") and name.endswith(".bin")):
         h = hashlib.sha256()

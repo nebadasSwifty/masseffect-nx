@@ -10,13 +10,20 @@ An ahead-of-time static recompilation port of BioWare's sci-fi epic **Mass Effec
 Rather than emulating the Xbox 360 hardware at runtime, the original PowerPC machine code in `default.xex` is statically translated into C++ using [ReXGlue](https://github.com/rexglue/rexglue-sdk) and compiled directly to native ARM64 (AArch64) code for Horizon OS. In-game rendering is handled by a custom Vulkan backend built on the open-source Mesa/NVK graphics driver. The game runs on **standard Switch hardware clocks with no overclock required**.
 
 > [!IMPORTANT]
-> **Status (December 2026): the project is finished and archived.** No further fixes or releases are planned. The code
-> stays here for anyone who wants to continue it under the licences below.
+> **The project is closed (December 2026) for family reasons.** There will be no further releases or fixes. Thank you
+> all for your kind words and support!
 >
-> | Console | State |
+> Anyone is welcome to continue the development in forks: the code stays here under its licences.
+>
+> **Проект закрыт (декабрь 2026) по семейным обстоятельствам.** Новых версий и исправлений не будет. Спасибо всем за
+> добрые слова и поддержку!
+>
+> Разработку можно свободно продолжать в форках: код остаётся здесь под своими лицензиями.
+>
+> | Console | State of the last release, v0.3.0 |
 > |---|---|
-> | **Switch 1** | The whole game is playable. The last released build is **v0.2.1**, tested on a console. The source has since taken the work of [Mass Effect Cinnamon](https://github.com/jvankooo/masseffect-cinnamon) by jvankooo; that newer state builds (checked with the Russian edition) but has **not** been run on a Switch 1 here. Cinnamon's author measured a mean of 28.9 FPS in handheld mode on stock clocks (English edition, [docs/optimisation.md](docs/optimisation.md)). |
-> | **Switch 2** | Experimental, runs under kaiHEN ([docs/switch2.md](docs/switch2.md)). The Russian edition was played on a console: 1080p output, 29-48 FPS. The English edition, gyro aiming, touch, long sessions and the disc change were not checked. No NRO is released: build it yourself. |
+> | **Switch 1** | English and Russian builds. They include the work of [Mass Effect Cinnamon](https://github.com/jvankooo/masseffect-cinnamon) by jvankooo and have **not** been run on a console here. The last builds tested on a Switch 1 are in [v0.2.1](https://github.com/nebadasSwifty/masseffect-nx/releases/tag/v0.2.1). |
+> | **Switch 2** | Experimental, runs under kaiHEN ([docs/switch2.md](docs/switch2.md)). English and Russian builds. The Russian edition was played on a console (1080p output, 29-48 FPS); the English build, gyro aiming, touch, long sessions and the disc change were not checked. |
 >
 > What is left unsolved: [docs/known-issues.md](docs/known-issues.md).
 
@@ -25,6 +32,18 @@ Rather than emulating the Xbox 360 hardware at runtime, the original PowerPC mac
 > This repository contains no game assets, copyrighted audio, video, or textures. You must supply your own copy of the Xbox 360 disc: either an uncompressed image (`.iso` / `.xiso`), multi-disc images (Disc 1 + Disc 2), or an extracted folder structure with `default.xex`. Currently, supported releases include **Mass Effect (USA, Europe) (En,Es,Pl) (Rev 1)** and **Mass Effect (Russian Edition - 1C)** (supporting full Russian voiceover and text). Check [docs/editions.md](docs/editions.md) and [docs/russian-edition.md](docs/russian-edition.md) for edition hashes, setup details, and instructions for other regional releases.
 
 ## Installation
+
+**Which build is yours.** The program differs by console and by the edition of your disc; there is no single NRO for
+all. The installer page asks for the console and recognises the edition from the disc.
+
+| File in the release | Console | Disc |
+|---|---|---|
+| `masseffect-nx.nro` | Switch 1 | English (USA, Europe, Rev 1) |
+| `masseffect-nx-rus.nro` | Switch 1 | Russian (1C) |
+| `masseffect-nx-switch2.nro` | Switch 2, kaiHEN | English (USA, Europe, Rev 1) |
+| `masseffect-nx-rus-switch2.nro` | Switch 2, kaiHEN | Russian (1C) |
+
+Installing by hand on the Switch 2, use `masseffect-switch2.toml` as `masseffect.toml`.
 
 You can assemble your complete Switch installation package entirely in your desktop browser using the client-side installer: **https://nebadasswifty.github.io/masseffect-nx/** (available in English and Russian).
 
@@ -283,8 +302,8 @@ in [docs/known-issues.md](docs/known-issues.md).
 
 ## Support
 
-The project is archived: issues and pull requests are closed to new reports, and nothing here is being fixed. Forks are
-welcome. [CONTRIBUTING.md](CONTRIBUTING.md) still describes what a useful log looks like, for whoever picks it up.
+The project is closed and archived: issues and pull requests take no new reports, and nothing here is being fixed.
+Forks are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) still describes what a useful log looks like, for whoever picks it up.
 
 ## Legal
 
