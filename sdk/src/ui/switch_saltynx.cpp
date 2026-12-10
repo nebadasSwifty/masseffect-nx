@@ -31,6 +31,17 @@
 
 #include <cstdio>
 
+// svcGetResourceLimitLimitValue (0x30) / CurrentValue (0x31) only if the loader allows them: a forbidden SVC kills the
+// process (the Switch 2 under kaiHEN allows neither, docs/switch2.md).
+static inline Result RexResLimitValue(s64* out, Handle limit, LimitableResource which) {
+  return envIsSyscallHinted(0x30) ? svcGetResourceLimitLimitValue(out, limit, which)
+                                  : MAKERESULT(Module_Libnx, LibnxError_NotFound);
+}
+static inline Result RexResLimitCurrent(s64* out, Handle limit, LimitableResource which) {
+  return envIsSyscallHinted(0x31) ? svcGetResourceLimitCurrentValue(out, limit, which)
+                                  : MAKERESULT(Module_Libnx, LibnxError_NotFound);
+}
+
 /*
  * This object is compiled separately (rexglue_switch_startup) and has no fmt, so no cvars and no
  * REXLOG: warnings go to stderr, which on the console ends up in rex_stderr.log.
@@ -371,8 +382,8 @@ void Diagnostic(Result rc_saltysd) {
   for (const Resource& r : kResources) {
     s64 now = 0;
     s64 cap = 0;
-    if (R_SUCCEEDED(svcGetResourceLimitCurrentValue(&now, limit, r.which)) &&
-        R_SUCCEEDED(svcGetResourceLimitLimitValue(&cap, limit, r.which))) {
+    if (R_SUCCEEDED(RexResLimitCurrent(&now, limit, r.which)) &&
+        R_SUCCEEDED(RexResLimitValue(&cap, limit, r.which))) {
       WarningTwo(r.name, (long long)now, (long long)cap);
     }
   }
@@ -409,8 +420,8 @@ Handle OpenLimitOfResources() {
 bool HasSiteForASession(Handle limit) {
   s64 now = 0;
   s64 cap = 0;
-  if (R_FAILED(svcGetResourceLimitCurrentValue(&now, limit, LimitableResource_Sessions)) ||
-      R_FAILED(svcGetResourceLimitLimitValue(&cap, limit, LimitableResource_Sessions))) {
+  if (R_FAILED(RexResLimitCurrent(&now, limit, LimitableResource_Sessions)) ||
+      R_FAILED(RexResLimitValue(&cap, limit, LimitableResource_Sessions))) {
     return true;  // if it cannot be read, try anyway
   }
   return now < cap;
@@ -433,7 +444,7 @@ bool MakeSite(bool* sm_closed, bool allow_drop_sm) {
   if (!site) {
     if (envIsSyscallHinted(0x7E)) {  // svcSetResourceLimitLimitValue
       s64 cap = 0;
-      svcGetResourceLimitLimitValue(&cap, limit, LimitableResource_Sessions);
+      RexResLimitValue(&cap, limit, LimitableResource_Sessions);
       const Result rc = svcSetResourceLimitLimitValue(limit, LimitableResource_Sessions,
                                                       static_cast<u64>(cap + 4));
       if (R_SUCCEEDED(rc)) {
