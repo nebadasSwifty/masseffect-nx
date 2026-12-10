@@ -37,7 +37,9 @@
 #if REX_PLATFORM_SWITCH
 
 #include <cstring>
+#include <chrono>
 #include <filesystem>
+#include <thread>
 
 #include <malloc.h>
 
@@ -68,6 +70,13 @@ REXCVAR_DEFINE_INT32(guest_memory_tlb_benchmark_loads, 2000000, "Memory",
                      "Switch: loads per timed run of guest_memory_tlb_benchmark")
     .range(100000, 100000000)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+#if defined(__SWITCH2__)
+REXCVAR_DEFINE_BOOL(switch2_mirror_watch, false, "Memory",
+                    "Switch 2 diagnostics: leave the mirror ranges of the guest window open and log every page of "
+                    "them that something writes (an access that was not folded; docs/switch2.md)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+#endif
 
 namespace rex::memory {
 
@@ -284,6 +293,9 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
   // arrives with AllocFixed(kCommit).
   if (!RexGmBase()) {
     RexGmConfigure(REXCVAR_GET(guest_memory_large_pages));
+#if defined(__SWITCH2__)
+    RexGmSwitch2SetMirrorWatch(REXCVAR_GET(switch2_mirror_watch) ? 1 : 0);
+#endif
     if (!RexGmInit(AlignUp(length))) {
       REXLOG_ERROR("Could not reserve the guest window of 0x{:X} bytes. "
                    "Title takeover is required: in applet mode there is no room.",
@@ -293,6 +305,33 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
     REXLOG_INFO("Guest window: base 0x{:016X} (0x{:X} past a 2 MB boundary), large pages mode {}",
                 reinterpret_cast<uintptr_t>(RexGmBase()),
                 reinterpret_cast<uintptr_t>(RexGmBase()) & 0x1FFFFF, RexGmLargePagesMode());
+    {
+      char layout[512];
+      RexGmLayoutSummary(layout, sizeof layout);
+      REXLOG_INFO("Guest window layout: {}", layout);
+    }
+#if defined(__SWITCH2__)
+    if (REXCVAR_GET(switch2_mirror_watch)) {
+      // Every second: the mirror pages something wrote since the last look (an unfolded write), with their bytes.
+      // std::thread::detach is not implemented on Horizon (system_error ENOSYS): the thread is kept, never joined.
+      static std::thread* watcher = new std::thread([]() {
+        REXLOG_WARN("[mirror watch] on: mirror ranges open, scanned every second");
+        for (unsigned round = 0;; round++) {
+          std::this_thread::sleep_for(std::chrono::seconds(1));
+          const size_t dirty = RexGmSwitch2ScanMirrors(
+              [](uint32_t guest, const uint8_t* b) {
+                REXLOG_WARN("[mirror watch] written: guest {:08X}: {:02X}{:02X}{:02X}{:02X} {:02X}{:02X}{:02X}{:02X} "
+                            "{:02X}{:02X}{:02X}{:02X} {:02X}{:02X}{:02X}{:02X}",
+                            guest, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12],
+                            b[13], b[14], b[15]);
+              },
+              64);
+          if (dirty && round % 10 == 0) REXLOG_WARN("[mirror watch] {} dirty mirror pages", dirty);
+        }
+      });
+      (void)watcher;
+    }
+#endif
     if (REXCVAR_GET(guest_memory_tlb_benchmark) > 0) {
       RexGmTlbBenchmark(size_t(REXCVAR_GET(guest_memory_tlb_benchmark)) << 20,
                         size_t(REXCVAR_GET(guest_memory_tlb_benchmark_loads)),

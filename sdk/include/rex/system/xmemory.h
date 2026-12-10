@@ -39,6 +39,10 @@ namespace rex::memory::detail {
 ///   - macOS arm64:    16KB granularity  -> offset
 ///   - macOS x86_64:    4KB granularity  -> no offset
 ///   - Linux (any):     4KB granularity  -> no offset (mmap handles it natively)
+#if defined(__SWITCH2__)
+// Switch 2: every 360 mirror folded to its canonical copy (docs/switch2.md, rex/system/switch2_fold.h).
+inline int64_t PhysicalHostOffset(u32 guest_addr) noexcept { return rex_s2_fold[guest_addr >> 24]; }
+#else
 constexpr u32 PhysicalHostOffset([[maybe_unused]] u32 guest_addr) noexcept {
 #if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && defined(__aarch64__))
   return (guest_addr >= 0xE0000000u) ? 0x1000u : 0u;
@@ -46,6 +50,7 @@ constexpr u32 PhysicalHostOffset([[maybe_unused]] u32 guest_addr) noexcept {
   return 0u;
 #endif
 }
+#endif
 
 }  // namespace rex::memory::detail
 
@@ -57,6 +62,21 @@ namespace rex::memory {
 template <typename T = u8*>
 inline T GuestPtr(u8* base, u32 guest_address) noexcept {
   return reinterpret_cast<T>(base + guest_address + detail::PhysicalHostOffset(guest_address));
+}
+
+#if defined(__SWITCH2__)
+/// Switch 2: the guest address of a host pointer into the folded physical copy (offset 0x100000000 and up), answered
+/// by Memory::HostToGuestVirtual (the 0xA0/0xC0/0xE0 view the page was allocated through).
+u32 Switch2PhysicalHostToGuest(const void* host_address) noexcept;
+#endif
+
+/// Inverse of GuestPtr: the guest address of a host pointer into guest memory.
+inline u32 GuestFromHost(const u8* base, const void* host_address) noexcept {
+  const uint64_t offset = uint64_t(reinterpret_cast<uintptr_t>(host_address) - reinterpret_cast<uintptr_t>(base));
+#if defined(__SWITCH2__)
+  if (offset >= 0x100000000ull) return Switch2PhysicalHostToGuest(host_address);
+#endif
+  return static_cast<u32>(offset);
 }
 
 class Memory;

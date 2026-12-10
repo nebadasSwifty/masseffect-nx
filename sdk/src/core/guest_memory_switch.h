@@ -218,6 +218,17 @@ void RexGmTlbBenchmark(size_t bytes, size_t loads, RexGmEmitFn emit);
  * is set up. Call from __libnx_initheap with that heap; on success *addr and *size describe what is left for malloc.
  */
 bool RexGmSwitch2CarveHeap(uintptr_t* addr, size_t* size);
+/*
+ * Diagnostics (before RexGmInit): 0 = close the mirror ranges (default: an unfolded access ends the process),
+ * 1 = leave them open and empty, for RexGmSwitch2ScanMirrors.
+ */
+void RexGmSwitch2SetMirrorWatch(int on);
+/*
+ * Mirror watch: calls emit(guest address, first 16 bytes) for each 4 KB mirror page that is no longer all zero
+ * and was not reported before (at most max_reports pages per call). Returns the number of dirty pages found.
+ */
+typedef void (*RexGmMirrorEmitFn)(uint32_t guest_address, const uint8_t* bytes16);
+size_t RexGmSwitch2ScanMirrors(RexGmMirrorEmitFn emit, size_t max_reports);
 #endif
 
 #define REX_GM_ERR_NOMEM    0xFFFF0001u  /* memalign of the backing store failed */

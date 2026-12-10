@@ -54,6 +54,17 @@ REXCVAR_DEFINE_BOOL(heap_free_bitmap_verify, false, "Memory",
 
 namespace rex::memory {
 
+#if defined(__SWITCH2__)
+namespace {
+const Memory* g_switch2_memory = nullptr;
+}
+u32 Switch2PhysicalHostToGuest(const void* host_address) noexcept {
+  return g_switch2_memory ? g_switch2_memory->HostToGuestVirtual(host_address)
+                          : static_cast<u32>(reinterpret_cast<uintptr_t>(host_address));
+}
+#endif
+
+
 uint32_t get_page_count(uint32_t value, uint32_t page_size, uint32_t page_size_shift) {
   return rex::round_up(value, page_size) >> page_size_shift;
 }
@@ -369,6 +380,10 @@ bool Memory::Initialize() {
   rex::memory::AllocFixed(heaps_.physical.TranslateRelative(0), heaps_.physical.heap_size(),
                           rex::memory::AllocationType::kCommit,
                           rex::memory::PageAccess::kReadWrite);
+#endif
+
+#if defined(__SWITCH2__)
+  g_switch2_memory = this;
 #endif
 
   // Install MMIO handler for physical address translation and MMIO ranges

@@ -304,9 +304,7 @@ struct ArgTranslator {
     } else if constexpr (std::is_null_pointer_v<T>) {
       SetIntegerArgumentValue(ctx, base, idx, 0);
     } else if constexpr (std::is_pointer_v<T>) {
-      SetIntegerArgumentValue(ctx, base, idx,
-                              static_cast<uint32_t>(reinterpret_cast<uintptr_t>(value) -
-                                                    reinterpret_cast<uintptr_t>(base)));
+      SetIntegerArgumentValue(ctx, base, idx, rex::memory::GuestFromHost(base, value));
     } else {
       SetIntegerArgumentValue(ctx, base, idx, value);
     }
@@ -419,8 +417,7 @@ __attribute__((noinline)) void HostToGuestFunction(PPCContext& ctx, uint8_t* bas
 
     if constexpr (std::is_pointer<ret_t>()) {
       if (v != nullptr) {
-        ctx.r3.u64 =
-            static_cast<uint32_t>(reinterpret_cast<size_t>(v) - reinterpret_cast<size_t>(base));
+        ctx.r3.u64 = rex::memory::GuestFromHost(base, v);
       } else {
         ctx.r3.u64 = 0;
       }

@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <vector>
 
 /* ---- the fold ------------------------------------------------------------------------------------------------- */
 
@@ -111,14 +112,51 @@ const View* ViewOf(uint64_t window_address) {
 }
 
 /* The mirror ranges of the window, closed so that an unfolded access ends the process at once. */
+// What closing the mirrors did, for RexGmLayoutSummary: MB closed of MB asked, the first range the kernel refused
+// and the state svcQueryMemory reports there (first game run on the Switch 2, 2026-12-10: 0xD401, cause unknown).
+size_t g_mirror_mb_closed = 0, g_mirror_mb_total = 0, g_mirror_fail_offset = 0;
+uint32_t g_mirror_fail_rc = 0, g_mirror_fail_type = 0, g_mirror_fail_attr = 0, g_mirror_fail_perm = 0;
+uint64_t g_mirror_fail_region = 0, g_mirror_fail_region_size = 0;
+
+int g_mirror_watch = 0;
+std::vector<uint64_t> g_mirror_reported;  // bit per 4 KB page of 0x7F000000-0x100000000 already reported
+
 void CloseMirrors() {
+  if (g_mirror_watch) {  // diagnostics: left open and zeroed; RexGmSwitch2ScanMirrors looks for unfolded writes
+    if (g_size >= 0x100000000ull) {
+      std::memset(g_base + 0x7F000000ull, 0, 0x01000000ull);
+      std::memset(g_base + 0x90000000ull, 0, 0x70000000ull);
+    }
+    return;
+  }
   static const struct {
     size_t start, end;
   } kMirrors[] = {{0x7F000000ull, 0x80000000ull}, {0x90000000ull, 0x100000000ull}};
+  constexpr size_t kStep = 0x1000000;  // 16 MB at a time, so one refused piece does not leave the rest open
   for (const auto& m : kMirrors) {
     if (m.end > g_size) continue;
-    const Result rc = svcSetMemoryPermission(g_base + m.start, m.end - m.start, Perm_None);
-    if (R_FAILED(rc)) g_last_result = rc;
+    for (size_t off = m.start; off < m.end; off += kStep) {
+      g_mirror_mb_total += kStep >> 20;
+      const Result rc = svcSetMemoryPermission(g_base + off, kStep, Perm_None);
+      if (R_SUCCEEDED(rc)) {
+        g_mirror_mb_closed += kStep >> 20;
+        continue;
+      }
+      g_last_result = rc;
+      if (!g_mirror_fail_rc) {
+        g_mirror_fail_rc = rc;
+        g_mirror_fail_offset = off;
+        MemoryInfo mi{};
+        u32 pi = 0;
+        if (R_SUCCEEDED(svcQueryMemory(&mi, &pi, reinterpret_cast<u64>(g_base + off)))) {
+          g_mirror_fail_type = mi.type;
+          g_mirror_fail_attr = mi.attr;
+          g_mirror_fail_perm = mi.perm;
+          g_mirror_fail_region = mi.addr - reinterpret_cast<u64>(g_base);
+          g_mirror_fail_region_size = mi.size;
+        }
+      }
+    }
   }
 }
 }  // namespace
@@ -139,6 +177,39 @@ bool RexGmSwitch2CarveHeap(uintptr_t* addr, size_t* size) {
   *addr = rest;
   *size = end - rest;
   return true;
+}
+
+void RexGmSwitch2SetMirrorWatch(int on) { g_mirror_watch = on; }
+
+size_t RexGmSwitch2ScanMirrors(RexGmMirrorEmitFn emit, size_t max_reports) {
+  if (!g_base || !g_mirror_watch) return 0;
+  static const struct {
+    size_t start, end;
+  } kMirrors[] = {{0x7F000000ull, 0x80000000ull}, {0x90000000ull, 0x100000000ull}};
+  constexpr size_t kFirst = 0x7F000000ull;
+  if (g_mirror_reported.empty()) g_mirror_reported.assign(((0x100000000ull - kFirst) / kPage + 63) / 64, 0);
+  size_t dirty = 0, reported = 0;
+  for (const auto& m : kMirrors) {
+    for (size_t off = m.start; off < m.end; off += kPage) {
+      const uint64_t* p = reinterpret_cast<const uint64_t*>(g_base + off);
+      uint64_t any = 0;
+      for (size_t i = 0; i < kPage / 8; i += 8)
+        any |= p[i] | p[i + 1] | p[i + 2] | p[i + 3] | p[i + 4] | p[i + 5] | p[i + 6] | p[i + 7];
+      if (!any) continue;
+      dirty++;
+      const size_t bit = (off - kFirst) / kPage;
+      if (g_mirror_reported[bit >> 6] >> (bit & 63) & 1) continue;
+      if (reported >= max_reports) continue;
+      g_mirror_reported[bit >> 6] |= uint64_t(1) << (bit & 63);
+      reported++;
+      // the first non-zero 16 bytes of the page
+      const uint8_t* b = g_base + off;
+      size_t first = 0;
+      while (first + 16 < kPage && !std::memcmp(b + first, "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 16)) first += 16;
+      if (emit) emit(uint32_t(off + first), b + first);
+    }
+  }
+  return dirty;
 }
 
 uint8_t* RexGmInit(size_t size) {
@@ -260,9 +331,13 @@ int RexGmLargePagesMode(void) { return 0; }
 size_t RexGmLayoutSummary(char* buf, size_t cap) {
   const int n = std::snprintf(buf, cap,
                               "Switch 2 window: base %p, %zu MB from the heap, %zu MB committed, %zu views, "
-                              "mirrors folded, protection recorded only (last result 0x%X)",
+                              "mirrors folded, protection recorded only (last result 0x%X); mirrors closed %zu/%zu MB, "
+                              "first refused +0x%zX rc 0x%X (type 0x%X attr 0x%X perm 0x%X, region +0x%llX %llu MB)",
                               static_cast<void*>(g_base), g_size >> 20, (g_committed_pages * kPage) >> 20,
-                              g_view_count, g_last_result);
+                              g_view_count, g_last_result, g_mirror_mb_closed, g_mirror_mb_total,
+                              g_mirror_fail_offset, g_mirror_fail_rc, g_mirror_fail_type, g_mirror_fail_attr,
+                              g_mirror_fail_perm, (unsigned long long)g_mirror_fail_region,
+                              (unsigned long long)(g_mirror_fail_region_size >> 20));
   return n < 0 ? 0 : (size_t(n) < cap ? size_t(n) : cap - 1);
 }
 
