@@ -61,5 +61,5 @@ In order of how much work they are.
    swapchain on the `NWindow`, the title screen. The logs are the same as on the Switch 1 (docs/measuring.md).
 4. Then cores, resolution and the driver patch, each measured.
 
-Nothing here can be done without a Switch 2 with kaiHEN to test on. The shader package does not change: it holds SPIR-V,
+A Switch 2 with kaiHEN is available for the console runs (December 2026). The shader package does not change: it holds SPIR-V,
 which OunceVK compiles for its GPU.
