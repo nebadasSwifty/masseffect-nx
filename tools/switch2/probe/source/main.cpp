@@ -117,30 +117,64 @@ static void SystemInfo() {
 // views folded into one copy, so it needs 0x90000000 + 0x20001000 bytes (virtual and xex ranges, then physical).
 static uint8_t* g_window;
 static constexpr size_t kWindow = 0x90000000ull + 0x20001000ull;
+static size_t g_override_size;
+
+// memalign of the whole window failed (fourth run, 2026-12-10, 8845 MB free), so the window is cut off the front of
+// the loader's heap before malloc sees it, the way the port's own __libnx_initheap (app/src/me_packaged.cpp) already
+// adjusts that heap. malloc gets the rest.
+extern "C" char* fake_heap_start;
+extern "C" char* fake_heap_end;
+extern "C" void __libnx_initheap(void) {
+  uintptr_t addr = 0;
+  size_t size = 0;
+  if (envHasHeapOverride()) {
+    addr = reinterpret_cast<uintptr_t>(envGetHeapOverrideAddr());
+    size = envGetHeapOverrideSize();
+  } else {
+    void* a = nullptr;
+    size = 0x100000000ull;
+    if (R_FAILED(svcSetHeapSize(&a, size))) diagAbortWithResult(MAKERESULT(Module_Libnx, LibnxError_HeapAllocFailed));
+    addr = reinterpret_cast<uintptr_t>(a);
+  }
+  g_override_size = size;
+  const uintptr_t win = (addr + 0x1FFFFF) & ~uintptr_t(0x1FFFFF);
+  const uintptr_t rest = (win + kWindow + 0xFFFF) & ~uintptr_t(0xFFFF);
+  if (rest + 0x40000000ull <= addr + size) {  // keep at least 1 GB for malloc
+    const uintptr_t end = addr + size;
+    g_window = reinterpret_cast<uint8_t*>(win);
+    addr = rest;
+    size = end - rest;
+  }
+  fake_heap_start = reinterpret_cast<char*>(addr);
+  fake_heap_end = reinterpret_cast<char*>(addr) + size;
+}
 
 static void HeapWindow() {
-  Log("== heap window (%zu MB in one block)", kWindow >> 20);
-  Log("  heap: total %llu MB, free %llu MB", (unsigned long long)(heapGetTotalSize() >> 20),
-      (unsigned long long)(heapGetFreeSize() >> 20));
-  const u64 t0 = armGetSystemTick();
-  g_window = static_cast<uint8_t*>(memalign(0x200000, kWindow));
-  const u64 t1 = armGetSystemTick();
+  Log("== heap window (%zu MB cut off the front of the heap)", kWindow >> 20);
+  Log("  loader heap %zu MB; malloc heap: total %llu MB, free %llu MB", g_override_size >> 20,
+      (unsigned long long)(heapGetTotalSize() >> 20), (unsigned long long)(heapGetFreeSize() >> 20));
   if (!g_window) {
-    Log("  memalign FAILED");
+    Log("  no window (heap too small)");
     return;
   }
-  Log("  block at %p in %.1f ms; heap free now %llu MB", g_window, armTicksToNs(t1 - t0) / 1e6,
-      (unsigned long long)(heapGetFreeSize() >> 20));
+  Log("  window at %p", g_window);
+  // What malloc itself can hand out in one piece, for the record.
+  static const size_t kSizesMb[] = {256, 1024, 2048};
+  for (size_t mb : kSizesMb) {
+    void* p = malloc(mb << 20);
+    Log("  malloc(%zu MB): %s", mb, p ? "ok" : "FAILED");
+    free(p);
+  }
   // Touch both ends and the physical range, then time zeroing 256 MB (what a commit costs in this scheme).
   g_window[0] = 1;
   g_window[0x8FFFFFFF] = 2;
   g_window[0x90000000] = 3;
   g_window[kWindow - 1] = 4;
+  Log("  ends ok");
   const u64 t2 = armGetSystemTick();
   memset(g_window + 0x40000000, 0, 0x10000000);
   const u64 t3 = armGetSystemTick();
-  Log("  ends ok (%d %d %d %d), zeroing 256 MB: %.1f ms", g_window[0], g_window[0x8FFFFFFF], g_window[0x90000000],
-      g_window[kWindow - 1], armTicksToNs(t3 - t2) / 1e6);
+  Log("  zeroing 256 MB: %.1f ms", armTicksToNs(t3 - t2) / 1e6);
   MemoryInfo mi;
   u32 pi;
   if (R_SUCCEEDED(svcQueryMemory(&mi, &pi, reinterpret_cast<u64>(g_window + 0x1000))))
@@ -168,11 +202,13 @@ extern "C" {
 alignas(16) u8 __nx_exception_stack[0x8000];
 u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
 void __libnx_exception_handler(ThreadExceptionDump* ctx) {
-  Log("  HANDLER REACHED: error_desc 0x%X, far 0x%llx, pc 0x%llx", ctx->error_desc,
-      (unsigned long long)ctx->far.x, (unsigned long long)ctx->pc.x);
-  Log("== exception test done; the probe ends now (an error screen after this is expected)");
-  if (g_log) fclose(g_log);
-  g_log = nullptr;
+  // File only: nothing that draws or takes the console's locks.
+  if (g_log) {
+    fprintf(g_log, "  HANDLER REACHED: error_desc 0x%X, far 0x%llx, pc 0x%llx\n", ctx->error_desc,
+            (unsigned long long)ctx->far.x, (unsigned long long)ctx->pc.x);
+    fclose(g_log);
+    g_log = nullptr;
+  }
 }
 }
 
