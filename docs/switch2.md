@@ -55,7 +55,9 @@ In order of how much work they are.
 
 ## Order of work
 
-1. Install the devkit, build its `examples/vulkan-clear` and run it on a Switch 2 with kaiHEN.
+1. Install the devkit, build its `examples/vulkan-clear` and run it on a Switch 2 with kaiHEN. **Done 2026-12-10**
+   (libounce 20261127, ouncevk 20261123.1, libkaihen 20261201.1): the colour cycles, the log says
+   `Swapchain: 1280x720, 3 images`. Build it from a path without spaces: the devkit rules break on one.
 2. Add the `switch2` build target (items 1 and 2) and build the NRO against OunceVK with the clock requests off.
 3. First console run: does it start, does `vkCreateInstance` succeed (`sdk/src/ui/vulkan/vulkan_instance.cpp`), the
    swapchain on the `NWindow`, the title screen. The logs are the same as on the Switch 1 (docs/measuring.md).
