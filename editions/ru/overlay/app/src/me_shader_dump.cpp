@@ -27,6 +27,7 @@
 #include <rex/cvar.h>
 #include <rex/ppc/context.h>
 #include <rex/ppc/func.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include "native/me_native_system.h"
 
@@ -41,7 +42,7 @@ namespace {
 
 uint32_t Load32(const uint8_t* base, uint32_t address) {
   uint32_t v;
-  std::memcpy(&v, base + address, 4);
+  std::memcpy(&v, RexGuestHost(base, address), 4);
   return __builtin_bswap32(v);
 }
 
@@ -102,8 +103,8 @@ void Dump(const uint8_t* base, uint32_t object, bool vertex) {
     return;
   }
   std::vector<uint8_t> container(virtual_size + physical_size);
-  std::memcpy(container.data(), base + header, virtual_size);
-  std::memcpy(container.data() + virtual_size, base + microcode, physical_size);
+  std::memcpy(container.data(), RexGuestHost(base, header), virtual_size);
+  std::memcpy(container.data() + virtual_size, RexGuestHost(base, microcode), physical_size);
   const uint64_t hash = Hash(container.data(), container.size());
   if (!g_written.insert(hash).second) return;
   char name[64];
@@ -125,7 +126,7 @@ void DumpContainer(const uint8_t* base, uint32_t container) {
   const uint32_t virtual_size = Load32(base, container + 4);
   const uint32_t physical_size = Load32(base, container + 8);
   if (virtual_size < 24 || virtual_size > 0x40000 || !physical_size || physical_size > 0x40000) return;
-  const uint8_t* p = base + container;
+  const uint8_t* p = RexGuestHost(base, container);
   const size_t n = size_t(virtual_size) + physical_size;
   const uint64_t hash = Hash(p, n);
   if (!g_written.insert(hash).second) return;

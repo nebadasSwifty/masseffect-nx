@@ -12,9 +12,12 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include <fmt/format.h>
+#include <toml++/toml.hpp>
 #include <rex/assert.h>
 #include <rex/image_info.h>
 #include <rex/logging.h>
@@ -311,7 +314,73 @@ void KernelState::LoadAchievementsData() {
     achievement_manager_.SetUnlockSavePath(user_root / "achievements" /
                                            fmt::format("{:08X}.toml", title_id()));
     achievement_manager_.LoadUnlockState();
+    WriteAchievementNames(db, user_root / "achievements" / "names.toml");
   }
+}
+
+// names.toml beside the unlock file: every achievement's id, gamerscore and its name, description and locked text in
+// each language the game's XDBF has. The runtime's <TitleID>.toml only holds ids and unlock times, and default.xex is
+// encrypted on the SD card, so store front-ends (PortZone, docs/portzone-json.md#achievements there) read the names
+// from here. Same layout as fnxf_xiii's WriteNamesLocked. Rewritten only when the content changes.
+void KernelState::WriteAchievementNames(const util::XdbfGameData& db, const std::filesystem::path& path) const {
+  if (!db.is_valid()) return;
+  const auto entries = db.GetAchievements();
+  if (entries.empty()) return;
+  struct Lang {
+    XLanguage id;
+    const char* key;
+  };
+  static constexpr Lang kLangs[] = {
+      {XLanguage::kEnglish, "english"},       {XLanguage::kJapanese, "japanese"}, {XLanguage::kGerman, "german"},
+      {XLanguage::kFrench, "french"},         {XLanguage::kSpanish, "spanish"},   {XLanguage::kItalian, "italian"},
+      {XLanguage::kKorean, "korean"},         {XLanguage::kTChinese, "tchinese"}, {XLanguage::kPortuguese, "portuguese"},
+      {XLanguage::kSChinese, "schinese"},     {XLanguage::kPolish, "polish"},     {XLanguage::kRussian, "russian"}};
+  toml::table root;
+  root.insert("title_id", fmt::format("{:08X}", title_id()));
+  toml::array list;
+  for (const auto& e : entries) {
+    toml::table t;
+    t.insert("id", int64_t(uint16_t(e.id)));
+    t.insert("gamerscore", int64_t(uint16_t(e.gamerscore)));
+    t.insert("flags", int64_t(uint32_t(e.flags)));
+    for (const Lang& l : kLangs) {
+      if (db.title(l.id).empty()) continue;  // not one of the game's languages
+      t.insert(std::string("label_") + l.key, db.GetStringTableEntry(l.id, uint16_t(e.label_id)));
+      t.insert(std::string("description_") + l.key, db.GetStringTableEntry(l.id, uint16_t(e.description_id)));
+      t.insert(std::string("locked_") + l.key, db.GetStringTableEntry(l.id, uint16_t(e.unachieved_id)));
+    }
+    list.push_back(std::move(t));
+  }
+  root.insert("achievements", std::move(list));
+  std::ostringstream text;
+  text << "# The game's achievements from default.xex (written at each start; read by store front-ends).\n\n"
+       << root << "\n";
+  {
+    std::ifstream in(path, std::ios::binary);
+    if (in) {
+      std::ostringstream old;
+      old << in.rdbuf();
+      if (old.str() == text.str()) return;
+    }
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(path.parent_path(), ec);
+  std::filesystem::path tmp = path;
+  tmp += ".tmp";
+  {
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    out << text.str();
+    if (!out.good()) {
+      REXLOG_WARN("Achievements: could not write {}", tmp.string());
+      return;
+    }
+  }
+  std::filesystem::remove(path, ec);
+  std::filesystem::rename(tmp, path, ec);
+  if (ec)
+    REXLOG_WARN("Achievements: could not rename {} to {}: {}", tmp.string(), path.string(), ec.message());
+  else
+    REXLOG_INFO("Achievements: {} names written to {}", entries.size(), path.string());
 }
 
 uint32_t KernelState::process_type() const {

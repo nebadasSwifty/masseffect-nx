@@ -54,6 +54,17 @@ REXCVAR_DEFINE_BOOL(heap_free_bitmap_verify, false, "Memory",
 
 namespace rex::memory {
 
+#if defined(__SWITCH2__)
+namespace {
+const Memory* g_switch2_memory = nullptr;
+}
+u32 Switch2PhysicalHostToGuest(const void* host_address) noexcept {
+  return g_switch2_memory ? g_switch2_memory->HostToGuestVirtual(host_address)
+                          : static_cast<u32>(reinterpret_cast<uintptr_t>(host_address));
+}
+#endif
+
+
 uint32_t get_page_count(uint32_t value, uint32_t page_size, uint32_t page_size_shift) {
   return rex::round_up(value, page_size) >> page_size_shift;
 }
@@ -371,6 +382,10 @@ bool Memory::Initialize() {
                           rex::memory::PageAccess::kReadWrite);
 #endif
 
+#if defined(__SWITCH2__)
+  g_switch2_memory = this;
+#endif
+
   // Install MMIO handler for physical address translation and MMIO ranges
   mmio_handler_ = runtime::MMIOHandler::Install(
       virtual_membase_, physical_membase_, physical_membase_ + 0x1FFFFFFF, HostToGuestVirtualThunk,
@@ -590,6 +605,22 @@ VirtualHeap* Memory::GetPhysicalHeap() {
 uint32_t Memory::HostToGuestVirtual(const void* host_address) const {
   size_t virtual_address =
       reinterpret_cast<size_t>(host_address) - reinterpret_cast<size_t>(virtual_membase_);
+#if defined(__SWITCH2__)
+  // The host copy of physical memory is shared by the 0xA0000000, 0xC0000000 and 0xE0000000 views (docs/switch2.md):
+  // answer the view the page was allocated through. Each physical page is allocated through one of them.
+  if (virtual_address >= 0x100000000ull && virtual_address < 0x120000000ull + 0x1000) {
+    const uint32_t physical = uint32_t(virtual_address - 0x100000000ull);
+    const PhysicalHeap* views[] = {&heaps_.vA0000000, &heaps_.vC0000000, &heaps_.vE0000000};
+    for (const PhysicalHeap* heap : views) {
+      const uint64_t guest =
+          uint64_t(heap->heap_base()) + physical - (heap == &heaps_.vE0000000 ? 0x1000u : 0u);
+      if (guest < heap->heap_base() || guest >= uint64_t(heap->heap_base()) + heap->heap_size()) continue;
+      if (heap->IsGuestPageCommitted(uint32_t(guest))) return uint32_t(guest);
+    }
+    return 0xA0000000u + (physical & 0x1FFFFFFFu);
+  }
+  return uint32_t(virtual_address);  // the mirror ranges of the window are closed: nothing points there
+#endif
   uint32_t vE0000000_host_offset = heaps_.vE0000000.host_address_offset();
   size_t vE0000000_host_base = size_t(heaps_.vE0000000.heap_base()) + vE0000000_host_offset;
   if (virtual_address >= vE0000000_host_base &&

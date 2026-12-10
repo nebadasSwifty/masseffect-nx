@@ -33,6 +33,7 @@
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/ppc/func.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <atomic>
 #include <cstdint>
@@ -69,12 +70,12 @@ namespace mg = me::switch_minigame;
 
 uint32_t Load32(const uint8_t* base, uint32_t a) {
   uint32_t v;
-  std::memcpy(&v, base + a, 4);
+  std::memcpy(&v, RexGuestHost(base, a), 4);
   return __builtin_bswap32(v);
 }
 void Store32(uint8_t* base, uint32_t a, uint32_t v) {
   v = __builtin_bswap32(v);
-  std::memcpy(base + a, &v, 4);
+  std::memcpy(RexGuestHost(base, a), &v, 4);
 }
 
 // UObject ends at +0x3C; UBioSWF is 96 bytes. The Data array is one of the {data, num, max} triples after it.
@@ -91,7 +92,7 @@ void WarnOnce(const char* what, uint32_t obj) {
 // Inflates the original compressed movie, patches it, and moves it into a reallocated guest array. True if done.
 bool PatchCompressed(PPCContext& ctx, uint8_t* base, uint32_t obj, uint32_t field, mg::Mode mode) {
   const uint32_t data = Load32(base, field);
-  const uint8_t* cws = base + data;
+  const uint8_t* cws = RexGuestHost(base, data);
   std::vector<uint8_t> swf(mg::kSwfBytes);
   swf[0] = 'F';
   swf[1] = 'W';
@@ -118,7 +119,7 @@ bool PatchCompressed(PPCContext& ctx, uint8_t* base, uint32_t obj, uint32_t fiel
     WarnOnce("appRealloc failed", obj);
     return false;
   }
-  std::memcpy(base + grown, swf.data(), swf.size());
+  std::memcpy(RexGuestHost(base, grown), swf.data(), swf.size());
   Store32(base, field + 0, grown);
   Store32(base, field + 4, mg::kSwfBytes);
   Store32(base, field + 8, mg::kSwfBytes);
@@ -143,12 +144,12 @@ REX_HOOK_RAW(ME_OBJECT_SERIALIZE) {
     if (data == 0 || max < num) continue;
     bool patched = false;
     if (num == mg::kCwsBytes) {
-      if (!mg::IsOriginalCws(base + data, num)) continue;
+      if (!mg::IsOriginalCws(RexGuestHost(base, data), num)) continue;
       patched = PatchCompressed(ctx, base, obj, field, mode);
     } else if (num == mg::kSwfBytes) {
       // Already uncompressed: the original stored that way, or this very object serialized again after our patch
       // (then the sprite no longer matches and nothing is written).
-      patched = mg::PatchDiamond(base + data, num, mode);
+      patched = mg::PatchDiamond(RexGuestHost(base, data), num, mode);
     } else {
       continue;
     }

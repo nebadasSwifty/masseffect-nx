@@ -11,6 +11,7 @@
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <algorithm>
 #include <cstdint>
@@ -36,7 +37,7 @@ constexpr uint32_t kRing = 0x82EC1234;  // FRingBuffer: +0 start, +4 end, +8 wri
                                         // +24 alignment
 void Store32(uint8_t* base, uint32_t address, uint32_t value) {
   value = __builtin_bswap32(value);
-  std::memcpy(base + address, &value, sizeof(value));
+  std::memcpy(RexGuestHost(base, address), &value, sizeof(value));
 }
 }  // namespace
 

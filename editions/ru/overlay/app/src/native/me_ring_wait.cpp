@@ -18,6 +18,7 @@
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <atomic>
 #include <chrono>
@@ -86,12 +87,12 @@ constexpr uint32_t kOffState = 10813;            // device: bit 0x04 = GPU consi
 // Guest addresses map 1:1 onto base on the Switch (no 0xE0000000 physical offset).
 uint32_t Load32(const uint8_t* base, uint32_t address) {
   uint32_t v = 0;
-  std::memcpy(&v, base + address, sizeof(v));
+  std::memcpy(&v, RexGuestHost(base, address), sizeof(v));
   return __builtin_bswap32(v);
 }
 
 uint8_t Load8(const uint8_t* base, uint32_t address) {
-  return base[address];
+  return *RexGuestHost(base, address);
 }
 
 std::atomic<uint64_t> g_iterations{0}, g_sleeps{0}, g_advanced{0}, g_ns_asleep{0};
@@ -426,6 +427,11 @@ REXCVAR_DEFINE_INT32(masseffect_present_immediate_threshold, -1, "Mass Effect",
                      "Present threshold for late frames (0..100, % of a 60 Hz scan): 100 = a late frame is shown at "
                      "once instead of at the next VBlank; -1 = the game's (10)")
     .range(-1, 100);
+// The game presents every second VBlank (D3DRS_PRESENTINTERVAL TWO: 30 fps). The same swap callback carries the
+// interval in bits 8-15 of its argument: 1 = every VBlank (up to 60 fps; the engine steps by real time).
+REXCVAR_DEFINE_INT32(masseffect_present_interval, -1, "Mass Effect",
+                     "VBlanks per frame: 1 = up to 60 fps, 2 = 30 fps; -1 = the game's (2)")
+    .range(-1, 2);
 
 REX_EXTERN(__imp__sub_82233730);
 REX_HOOK_RAW(sub_82233730) {
@@ -439,6 +445,8 @@ REX_HOOK_RAW(sub_82233730) {
     }
     ctx.r3.u64 = (ctx.r3.u32 & ~0xFFu) | uint32_t(threshold);
   }
+  const int32_t interval = REXCVAR_GET(masseffect_present_interval);
+  if (interval > 0 && (ctx.r3.u32 & 0xFF00u)) ctx.r3.u64 = (ctx.r3.u32 & ~0xFF00u) | uint32_t(interval) << 8;
   __imp__sub_82233730(ctx, base);
 }
 
@@ -467,12 +475,12 @@ constexpr uint32_t kSentinel = 0xFFFFFEEDu;      // -275, stored at Issue(BEGIN)
 
 void Store32(uint8_t* base, uint32_t address, uint32_t value) {
   value = __builtin_bswap32(value);
-  std::memcpy(base + address, &value, sizeof(value));
+  std::memcpy(RexGuestHost(base, address), &value, sizeof(value));
 }
 
 uint32_t Load32LE(const uint8_t* base, uint32_t address) {
   uint32_t v = 0;
-  std::memcpy(&v, base + address, sizeof(v));
+  std::memcpy(&v, RexGuestHost(base, address), sizeof(v));
   return v;  // lwbrx: the count words are little endian
 }
 
@@ -529,7 +537,14 @@ REX_HOOK_RAW(sub_82228F48) {
     const uint32_t device = query ? Load32(base, query) : 0;
     if (device && out && Load32(base, query + 4) == kQueryTypeOcclusion && !(Load8(base, device + kOffState) & 0x04)) {
       uint32_t count = 0;
-      if (!OriginalOcclusionAnswer(base, query, device, count)) {
+      const bool ready = OriginalOcclusionAnswer(base, query, device, count);
+      // A flare query measured by the ring (me_flare_occlusion.cpp): its real count, or its element's last one.
+      if (me::native::FlareAnswer(query, ready, count)) {
+        Store32(base, out, count);
+        ctx.r3.u64 = 0;  // S_OK
+        return;
+      }
+      if (!ready) {
         g_getdata.not_ready.fetch_add(1, std::memory_order_relaxed);
       } else if (count != kQueryVisibleSamples) {
         g_getdata.other.fetch_add(1, std::memory_order_relaxed);

@@ -20,6 +20,7 @@
 #include <rex/memory/utils.h>
 #include <rex/ppc/func.h>  // PPCFunc type
 #include <rex/system/mmio_handler.h>
+#include <rex/system/switch2_fold.h>  // Switch 2: the 360 mirrors folded (docs/switch2.md)
 #include <rex/thread/mutex.h>
 
 namespace rex::stream {
@@ -38,6 +39,10 @@ namespace rex::memory::detail {
 ///   - macOS arm64:    16KB granularity  -> offset
 ///   - macOS x86_64:    4KB granularity  -> no offset
 ///   - Linux (any):     4KB granularity  -> no offset (mmap handles it natively)
+#if defined(__SWITCH2__)
+// Switch 2: every 360 mirror folded to its canonical copy (docs/switch2.md, rex/system/switch2_fold.h).
+inline int64_t PhysicalHostOffset(u32 guest_addr) noexcept { return rex_s2_fold[guest_addr >> 24]; }
+#else
 constexpr u32 PhysicalHostOffset([[maybe_unused]] u32 guest_addr) noexcept {
 #if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && defined(__aarch64__))
   return (guest_addr >= 0xE0000000u) ? 0x1000u : 0u;
@@ -45,6 +50,7 @@ constexpr u32 PhysicalHostOffset([[maybe_unused]] u32 guest_addr) noexcept {
   return 0u;
 #endif
 }
+#endif
 
 }  // namespace rex::memory::detail
 
@@ -56,6 +62,21 @@ namespace rex::memory {
 template <typename T = u8*>
 inline T GuestPtr(u8* base, u32 guest_address) noexcept {
   return reinterpret_cast<T>(base + guest_address + detail::PhysicalHostOffset(guest_address));
+}
+
+#if defined(__SWITCH2__)
+/// Switch 2: the guest address of a host pointer into the folded physical copy (offset 0x100000000 and up), answered
+/// by Memory::HostToGuestVirtual (the 0xA0/0xC0/0xE0 view the page was allocated through).
+u32 Switch2PhysicalHostToGuest(const void* host_address) noexcept;
+#endif
+
+/// Inverse of GuestPtr: the guest address of a host pointer into guest memory.
+inline u32 GuestFromHost(const u8* base, const void* host_address) noexcept {
+  const uint64_t offset = uint64_t(reinterpret_cast<uintptr_t>(host_address) - reinterpret_cast<uintptr_t>(base));
+#if defined(__SWITCH2__)
+  if (offset >= 0x100000000ull) return Switch2PhysicalHostToGuest(host_address);
+#endif
+  return static_cast<u32>(offset);
 }
 
 class Memory;
@@ -153,7 +174,13 @@ class BaseHeap {
 
   template <typename T = uint8_t*>
   inline T TranslateRelative(size_t relative_address) const {
+#if defined(__SWITCH2__)
+    // The mirror heaps' pages live at their canonical copy; the window's mirror ranges are closed.
+    const uint64_t guest = uint64_t(heap_base_) + relative_address;
+    return reinterpret_cast<T>(membase_ + guest + rex_s2_fold[uint32_t(guest) >> 24]);
+#else
     return reinterpret_cast<T>(membase_ + heap_base_ + host_address_offset_ + relative_address);
+#endif
   }
 
   // Disposes and decommits all memory and clears the page table.
@@ -217,6 +244,13 @@ class BaseHeap {
   // Queries the current protection mode of the region containing the given
   // address.
   bool QueryProtect(uint32_t address, uint32_t* out_protect);
+
+  // Whether the guest page holding address is committed (unlocked read of the page table: a hint).
+  bool IsGuestPageCommitted(uint32_t address) const {
+    if (address < heap_base_) return false;
+    const size_t index = size_t(address - heap_base_) >> page_size_shift_;
+    return index < page_table_.size() && (page_table_[index].state & kMemoryAllocationCommit);
+  }
 
   // Queries the currently strictest readability and writability for the entire
   // range.
@@ -402,6 +436,9 @@ class Memory {
   // Note that the contents at the specified host address are big-endian.
   template <typename T = uint8_t*>
   inline T TranslateVirtual(uint32_t guest_address) const {
+#if defined(__SWITCH2__)
+    return reinterpret_cast<T>(virtual_membase_ + guest_address + rex_s2_fold[guest_address >> 24]);
+#endif
     uint8_t* host_address = virtual_membase_ + guest_address;
     const auto heap = LookupHeap(guest_address);
     if (heap) {

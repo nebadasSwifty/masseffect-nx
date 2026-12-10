@@ -59,6 +59,17 @@ extern "C" char* fake_heap_end;
 #include "rex/ui/switch_sysclk.h"
 #include "rex/ui/switch_thread_snapshot.h"
 
+// svcGetResourceLimitLimitValue (0x30) / CurrentValue (0x31) only if the loader allows them: a forbidden SVC kills the
+// process (the Switch 2 under kaiHEN allows neither, docs/switch2.md).
+static inline Result RexResLimitValue(s64* out, Handle limit, LimitableResource which) {
+  return envIsSyscallHinted(0x30) ? svcGetResourceLimitLimitValue(out, limit, which)
+                                  : MAKERESULT(Module_Libnx, LibnxError_NotFound);
+}
+static inline Result RexResLimitCurrent(s64* out, Handle limit, LimitableResource which) {
+  return envIsSyscallHinted(0x31) ? svcGetResourceLimitCurrentValue(out, limit, which)
+                                  : MAKERESULT(Module_Libnx, LibnxError_NotFound);
+}
+
 extern "C" {
 void _start(void);
 /* rexglue log folder, ending in '/' (switch_crash_hooks.c). */
@@ -318,10 +329,10 @@ void LimitOfMapping(u64* used_mb, u64* cap_mb, u64* process_mb, u64* total_mb) {
   }
   reslimit = static_cast<Handle>(v);
   s64 actual = 0, cap = 0;
-  if (R_SUCCEEDED(svcGetResourceLimitCurrentValue(&actual, reslimit, LimitableResource_Memory))) {
+  if (R_SUCCEEDED(RexResLimitCurrent(&actual, reslimit, LimitableResource_Memory))) {
     *used_mb = static_cast<u64>(actual) >> 20;
   }
-  if (R_SUCCEEDED(svcGetResourceLimitLimitValue(&cap, reslimit, LimitableResource_Memory))) {
+  if (R_SUCCEEDED(RexResLimitValue(&cap, reslimit, LimitableResource_Memory))) {
     *cap_mb = static_cast<u64>(cap) >> 20;
   }
   svcCloseHandle(reslimit);
@@ -1439,8 +1450,8 @@ size_t RexSwitchResourceSummary(char* buf, size_t cap) {
     add("process limits:");
     for (const Resource& r : kResources) {
       s64 now = -1, max = -1;
-      svcGetResourceLimitCurrentValue(&now, limit, r.which);
-      svcGetResourceLimitLimitValue(&max, limit, r.which);
+      RexResLimitCurrent(&now, limit, r.which);
+      RexResLimitValue(&max, limit, r.which);
       add(" %s %lld/%lld", r.name, (long long)(now >> r.shift), (long long)(max >> r.shift));
     }
     svcCloseHandle(limit);
@@ -1557,6 +1568,11 @@ uint32_t RexSwitchPerfReportIndex(void) {
 // See g_interval_swap, next to the nwindowQueueBuffer wrapper. 0 = touch nothing (the normal case).
 void RexSwitchPerfIntervalSwap(unsigned vblanks) {
   g_interval_swap.store(vblanks, std::memory_order_relaxed);
+}
+
+// Presents since the start (counter 0), for the on-screen FPS counter (cvar show_fps, rex_app.cpp).
+extern "C" unsigned long long RexSwitchPerfPresented(void) {
+  return g_counters[0].load(std::memory_order_relaxed);
 }
 
 void RexSwitchPerfCount(unsigned id) {

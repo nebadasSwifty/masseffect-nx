@@ -31,9 +31,9 @@ if 'g_me_ui_y_scale' in s:
 
 SCALE = '''	const double e = g_me_ui_y_scale;
 	if (e != 1.0 && OUT) {
-		uint32_t v; memcpy(&v, base + OUT + 4, 4); v = __builtin_bswap32(v);
+		uint32_t v; memcpy(&v, REX_RAW_ADDR(OUT + 4), 4); v = __builtin_bswap32(v);
 		float f; memcpy(&f, &v, 4); f = float(f * e);
-		memcpy(&v, &f, 4); v = __builtin_bswap32(v); memcpy(base + OUT + 4, &v, 4);
+		memcpy(&v, &f, 4); v = __builtin_bswap32(v); memcpy(REX_RAW_ADDR(OUT + 4), &v, 4);
 	}
 '''
 fast = re.search(r'extern "C" (?P<ret>\w+) __fast_%s\((?P<params>[^)]*)\) \{\n' % F, s)

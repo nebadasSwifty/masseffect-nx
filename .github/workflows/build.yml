@@ -8,6 +8,11 @@ on:
         description: 'New version tag for the checked-out main commit (vX.Y.Z)'
         required: true
         type: string
+      switch2:
+        description: 'Also build the Switch 2 NROs (docs/switch2.md; the Russian edition has been run on a console)'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: write
   actions: write
@@ -24,6 +29,7 @@ jobs:
       MASSEFFECT_XEX: ${{ vars.MASSEFFECT_XEX }}
       MASSEFFECT_XEX_RU: ${{ vars.MASSEFFECT_XEX_RU }}
       MESA_SDK: ${{ vars.MESA_SDK }}
+      BUILD_SWITCH2: ${{ inputs.switch2 }}
       JOBS: '4'
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +63,16 @@ jobs:
       - name: Build the Russian edition NRO
         # tools/edition.sh checks the SHA-256 against editions/ru/edition.env and writes out/nx-ru/masseffect-nx-rus.nro.
         run: EDITION_XEX="$MASSEFFECT_XEX_RU" MASSEFFECT_VERSION="${RELEASE_TAG#v}" tools/edition.sh ru all
+      - name: Build the Switch 2 NROs
+        # Optional (docs/switch2.md): libounce + OunceVK instead of libnx + the private Mesa SDK. The generated code
+        # from the steps above is reused; only the runtime is rebuilt. Assets get a -switch2 suffix.
+        if: inputs.switch2
+        run: |
+          SWITCH2=1 MASSEFFECT_VERSION="${RELEASE_TAG#v}" tools/build_nro.sh
+          SWITCH2=1 EDITION_XEX="$MASSEFFECT_XEX_RU" MASSEFFECT_VERSION="${RELEASE_TAG#v}" tools/edition.sh ru build
+          cp out/nx-switch2/masseffect-nx.nro out/masseffect-nx-switch2.nro
+          cp out/nx-ru-switch2/masseffect-nx-rus.nro out/masseffect-nx-rus-switch2.nro
+          cp app/masseffect-switch2.toml out/masseffect-switch2.toml
       - name: Create draft and pass NRO to the release workflow
         run: |
           git config user.name github-actions[bot]
@@ -65,7 +81,9 @@ jobs:
           git push origin "$RELEASE_TAG"
           # The editions' shipped pipeline prewarm lists (app/prewarm/, docs/cold-start-hitches.md C); optional.
           lists=$(ls app/prewarm/masseffect_prewarm_list-*.bin 2>/dev/null || true)
-          gh release create "$RELEASE_TAG" out/nx/masseffect-nx.nro out/nx-ru/masseffect-nx-rus.nro $lists --verify-tag --draft --title "Mass Effect NX $RELEASE_TAG" --notes-file docs/release-notes.md
+          switch2=""
+          [ "$BUILD_SWITCH2" = "true" ] && switch2="out/masseffect-nx-switch2.nro out/masseffect-nx-rus-switch2.nro out/masseffect-switch2.toml"
+          gh release create "$RELEASE_TAG" out/nx/masseffect-nx.nro out/nx-ru/masseffect-nx-rus.nro $switch2 $lists --verify-tag --draft --title "Mass Effect NX $RELEASE_TAG" --notes-file docs/release-notes.md
           gh workflow run release.yml --ref main -f tag="$RELEASE_TAG" -f prerelease=false
       - name: Remove private input from the runner checkout
         if: always()

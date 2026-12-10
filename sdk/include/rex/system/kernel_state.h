@@ -345,6 +345,7 @@ class KernelState {
   void SetProcessTLSVars(X_KPROCESS* process, uint32_t num_slots, uint32_t tls_data_size,
                          uint32_t tls_raw_data_address);
   void LoadAchievementsData();
+  void WriteAchievementNames(const util::XdbfGameData& db, const std::filesystem::path& path) const;
 
   Runtime* emulator_;
   memory::Memory* memory_;

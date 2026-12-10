@@ -38,6 +38,7 @@ This is the path the game follows, from the Xbox 360 disc to the Switch screen:
 | Understand the SD reads during play | [streaming-io.md](streaming-io.md) (who reads, what is reread, the block cache) |
 | Know what is broken or unproven | [known-issues.md](known-issues.md) |
 | Support another edition of the game | [editions.md](editions.md) |
+| Port to the Switch 2 (Ounce) | [switch2.md](switch2.md) |
 | Install the game as one NSP (program + your data in RomFS) | [full-nsp.md](full-nsp.md) (experimental: packer, packaged mode, keys, sizes, browser plan) |
 | Understand a word | [glossary.md](glossary.md) |
 
@@ -57,6 +58,7 @@ This is the path the game follows, from the Xbox 360 disc to the Switch screen:
 | [audio-cpu.md](audio-cpu.md) | What the audio costs on the CPU, the native audio code and how it is verified |
 | [hot-guard.md](hot-guard.md) | The hot-hook self-check guard: private-copy checks (no guest writes), per-hook handling |
 | [editions.md](editions.md) | How the supported edition is identified, and how to add another |
+| [switch2.md](switch2.md) | Switch 2 through the ounce devkit: what in this tree assumes a Switch 1, and the order of work |
 | [measuring.md](measuring.md) | How to measure performance on the console without being misled |
 | [performance-history.md](performance-history.md) | How the frame rate went from a few fps to about 25, step by step |
 | [optimization-paths.md](optimization-paths.md) | Every optimization idea tried or considered, by area, with its result and setting |

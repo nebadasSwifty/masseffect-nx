@@ -24,6 +24,7 @@
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <algorithm>
 #include <atomic>
@@ -48,6 +49,12 @@ REXCVAR_DEFINE_INT32(masseffect_exclusive_core, -1, "Mass Effect",
                      "every other thread off it (profiler, switch_perf.cpp); 10 + core = the same, light guest threads "
                      "(< 35 % of a core) allowed on it too; 20 + core = the render thread raised to priority 0x2B; 30 + core = both; -1 = off")
     .range(-1, 32)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+REXCVAR_DEFINE_BOOL(masseffect_switch_ram_1600, false, "Mass Effect",
+                    "Switch handheld: request the official GPU 460.8 MHz configuration with the memory at 1600 MHz "
+                    "(0x92220007) instead of 1331.2 (0x92220008). Not an overclock; more battery. Helps a CPU-bound "
+                    "frame (faster cache misses)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 REXCVAR_DEFINE_INT32(masseffect_cpu_boost, 0, "Mass Effect",
@@ -80,13 +87,13 @@ namespace {
 
 uint32_t Load32(const uint8_t* base, uint32_t address) {
   uint32_t v = 0;
-  std::memcpy(&v, base + address, sizeof(v));
+  std::memcpy(&v, RexGuestHost(base, address), sizeof(v));
   return __builtin_bswap32(v);
 }
 
 void Store32(uint8_t* base, uint32_t address, uint32_t value) {
   value = __builtin_bswap32(value);
-  std::memcpy(base + address, &value, sizeof(value));
+  std::memcpy(RexGuestHost(base, address), &value, sizeof(value));
 }
 
 struct Size {
@@ -188,7 +195,12 @@ REX_HOOK_RAW(sub_823D0CE8) {
 // (render target r3 x r4, created from 0x826E62B4) and the front buffer texture (r3 x r4, from 0x826E62E4)
 // the back buffer is resolved into at Present. src/me_d3d_trace.cpp already hooks these three functions, so
 // its wrappers call this before the original.
+void MeLoaderHoldGame();  // me_native_system.cpp (masseffect_native_pipelines_prewarm_blocking)
+
 void MeResolutionBefore(uint32_t address, PPCContext& ctx, uint8_t* base) {
+  // The startup loader holds the game here, at the D3D init's front buffer: after the device and the back buffer
+  // exist (the ring has its renderer), before the game starts its audio and the logo movies.
+  if (address == 0x82224528 && ctx.lr == 0x826E62E4) MeLoaderHoldGame();
   static std::atomic<uint32_t> logged{0};
   if (logged.fetch_add(1, std::memory_order_relaxed) < 8)
     REXLOG_INFO("[native] internal resolution: D3D call {:08X} r3 {:08X} r4 {:08X} lr {:08X}", address, ctx.r3.u32,

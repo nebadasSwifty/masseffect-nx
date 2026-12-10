@@ -134,6 +134,11 @@ extern PPCFuncMapping PPCFuncMappings[];
 // Memory Access
 //=============================================================================
 
+#if defined(__SWITCH2__)
+// Switch 2 (kaiHEN): no aliasing and no faults, the 360 mirrors are folded into one copy per access
+// (docs/switch2.md, "Guest memory on the Switch 2").
+#include <rex/system/switch2_guest_access.h>
+#else
 #if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && REX_ARCH_ARM64)
 #define REX_PHYS_HOST_OFFSET(addr) (((u32)(addr) >= 0xE0000000u) ? 0x1000u : 0u)
 #else
@@ -146,20 +151,21 @@ extern PPCFuncMapping PPCFuncMappings[];
 #define REX_LOAD_U16(x) __builtin_bswap16(*(volatile u16*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)))
 #define REX_LOAD_U32(x) __builtin_bswap32(*(volatile u32*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)))
 #define REX_LOAD_U64(x) __builtin_bswap64(*(volatile u64*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)))
-#define REX_LOAD_STRING(x, len) \
-  std::string_view(reinterpret_cast<const char*>(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)), (len))
-
 #define REX_STORE_U8(x, y)  (*(volatile u8*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = (y))
 #define REX_STORE_U16(x, y) (*(volatile u16*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap16(y))
 #define REX_STORE_U32(x, y) (*(volatile u32*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap32(y))
 #define REX_STORE_U64(x, y) (*(volatile u64*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap64(y))
+#endif  // __SWITCH2__
+
+#define REX_LOAD_STRING(x, len) \
+  std::string_view(reinterpret_cast<const char*>(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)), (len))
 
 // Mass Effect diet (codegen option dform_disp_split): D-form accesses pass the register and the signed
 // displacement apart, so the address is base + zext(reg) + disp (one add shared by neighbouring accesses, the
 // displacement folded into the load/store) instead of (u32)(reg + disp). It differs only when reg + disp crosses
 // 2^32, i.e. for a guest access to 0xFFFFxxxx+ or a negative offset from a near-null pointer, which is a guest
-// fault anyway. Platforms with a physical-window offset keep the old form.
-#if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && REX_ARCH_ARM64)
+// fault anyway. Platforms with a physical-window offset (and the Switch 2's fold) keep the old form.
+#if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && REX_ARCH_ARM64) || defined(__SWITCH2__)
 #define REX_LOAD_D_U8(r, d) REX_LOAD_U8((u32)(r) + (d))
 #define REX_LOAD_D_U16(r, d) REX_LOAD_U16((u32)(r) + (d))
 #define REX_LOAD_D_U32(r, d) REX_LOAD_U32((u32)(r) + (d))

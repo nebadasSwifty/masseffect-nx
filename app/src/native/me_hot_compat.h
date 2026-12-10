@@ -10,6 +10,10 @@
 #include <rex/ppc/intrinsics.h>
 
 #ifndef REX_CONFIG_H_INCLUDED
+#if defined(__SWITCH2__)
+// The Switch 2's fold of the 360 mirrors, the same macros as the generated pch (docs/switch2.md).
+#include <rex/system/switch2_guest_access.h>
+#else
 #if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && REX_ARCH_ARM64)
 #define REX_PHYS_HOST_OFFSET(addr) (((u32)(addr) >= 0xE0000000u) ? 0x1000u : 0u)
 #else
@@ -24,6 +28,7 @@
 #define REX_STORE_U16(x, y) (*(u16*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap16(y))
 #define REX_STORE_U32(x, y) (*(u32*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap32(y))
 #define REX_STORE_U64(x, y) (*(u64*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap64(y))
+#endif  // __SWITCH2__
 // The generated ppc_trap only logs (no state change); the hooked functions' traps are covered by the guard.
 inline void ppc_trap(PPCContext&, u8*, u16) {}
 #endif

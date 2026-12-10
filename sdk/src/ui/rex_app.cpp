@@ -63,6 +63,49 @@ void RexSwitchNeonProbe(void);
 #include <filesystem>
 #include <string_view>
 
+#if REX_PLATFORM_SWITCH
+REXCVAR_DEFINE_BOOL(show_fps, false, "UI", "Show the game's frame rate in the top left corner");
+
+extern "C" unsigned long long RexSwitchPerfPresented(void);  // switch_perf.cpp
+
+namespace {
+
+// The frames the game presented during the last half second, nothing else (the debug overlay, L + R + Up, has more).
+class FpsCounter final : public rex::ui::ImGuiDialog {
+ public:
+  explicit FpsCounter(rex::ui::ImGuiDrawer* drawer) : rex::ui::ImGuiDialog(drawer) {}
+
+ protected:
+  void OnDraw(ImGuiIO& io) override {
+    (void)io;
+    const double now = ImGui::GetTime();
+    const unsigned long long presented = RexSwitchPerfPresented();
+    if (now - since_ >= 0.5) {
+      fps_ = double(presented - frames_) / (now - since_);
+      since_ = now;
+      frames_ = presented;
+    }
+    ImGui::SetNextWindowPos(ImVec2(8, 8), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.5f);
+    if (ImGui::Begin("##fps", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                         ImGuiWindowFlags_AlwaysAutoResize)) {
+      ImGui::Text("%.1f FPS", fps_);
+    }
+    ImGui::End();
+  }
+
+ private:
+  double since_ = 0.0, fps_ = 0.0;
+  unsigned long long frames_ = 0;
+};
+
+std::unique_ptr<FpsCounter> g_fps_counter;
+
+}  // namespace
+#endif
+
 REXCVAR_DEFINE_STRING(gpu_plugin, "", "GPU",
                       "GPU emulation plugin to load at startup (e.g. 'xenos'); empty disables "
                       "GPU emulation")
@@ -426,6 +469,9 @@ void ReXApp::SetupOverlays(rex::ui::Presenter* presenter, rex::ui::ImmediateDraw
   // gated eager font upload in SetImmediateDrawer is skipped (font uploads
   // lazily on the first Draw instead).
   imgui_drawer_->SetPresenterAndImmediateDrawer(presenter, drawer);
+#if REX_PLATFORM_SWITCH
+  if (REXCVAR_GET(show_fps)) g_fps_counter = std::make_unique<FpsCounter>(imgui_drawer_.get());
+#endif
   rex::ui::RegisterBind("bind_debug_overlay", "F3", "Toggle debug overlay", [this] {
     if (debug_overlay_) {
       debug_overlay_.reset();
@@ -636,6 +682,9 @@ void ReXApp::OnDestroy() {
   achievements_overlay_.reset();
   settings_overlay_.reset();
   console_overlay_.reset();
+#if REX_PLATFORM_SWITCH
+  g_fps_counter.reset();
+#endif
   debug_overlay_.reset();
   if (imgui_drawer_) {
     imgui_drawer_->SetPresenterAndImmediateDrawer(nullptr, nullptr);

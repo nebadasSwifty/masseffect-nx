@@ -71,6 +71,13 @@ REXCVAR_DEFINE_INT32(log_flush_interval, 1, "Log", "Periodic flush interval in s
     .range(0, 60)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+/*
+ * Diagnostics: write every line to the file at once (flush on every level). Slow, but the last lines before a
+ * process is killed without an exception (the Switch 2 under kaiHEN, docs/switch2.md) reach the SD card.
+ */
+REXCVAR_DEFINE_BOOL(log_flush_every_line, false, "Log", "Flush the log file after every line (diagnostics)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 REXCVAR_DEFINE_INT32(log_max_file_size_mb, 5, "Log", "Max log file size in MB before rotation")
     .range(1, 100)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -309,7 +316,7 @@ std::shared_ptr<spdlog::logger> CreateCategoryLogger(const std::string& name) {
     logger = std::make_shared<spdlog::logger>(name, sinks.begin(), sinks.end());
   }
   logger->set_level(ResolveCategoryLevel(name));
-  logger->flush_on(g_config.flush_level);
+  logger->flush_on(REXCVAR_GET(log_flush_every_line) ? spdlog::level::trace : g_config.flush_level);
   spdlog::register_logger(logger);
   return logger;
 }
@@ -357,7 +364,7 @@ void InitLogging(const LogConfig& config) {
       if (!entry.logger)
         continue;
       entry.logger->set_level(ResolveCategoryLevel(entry.name));
-      entry.logger->flush_on(config.flush_level);
+      entry.logger->flush_on(REXCVAR_GET(log_flush_every_line) ? spdlog::level::trace : config.flush_level);
       if (g_config.category_levels.count(entry.name))
         entry.has_explicit_level = true;
     }

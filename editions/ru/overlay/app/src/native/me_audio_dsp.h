@@ -25,6 +25,7 @@
 
 #include <rex/platform.h>
 #include <rex/ppc.h>
+#include <rex/system/switch2_fold.h>
 
 #if defined(__aarch64__)
 #include <arm_neon.h>
@@ -42,7 +43,9 @@ namespace me::audio_dsp {
 // Host pointer of a guest address: on the Switch (and Linux) base + address; on macOS arm64 / Windows the
 // guest physical range 0xE0000000+ sits 0x1000 further (REX_PHYS_HOST_OFFSET in the generated pch).
 inline uint8_t* GP(uint8_t* base, uint32_t address) {
-#if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && REX_ARCH_ARM64)
+#if defined(__SWITCH2__)
+  return base + address + rex_s2_fold[address >> 24];  // the mirrors folded (rex/system/switch2_guest_access.h)
+#elif REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && REX_ARCH_ARM64)
   return base + address + (address >= 0xE0000000u ? 0x1000u : 0u);
 #else
   return base + address;

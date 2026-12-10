@@ -9,9 +9,16 @@ An ahead-of-time static recompilation port of BioWare's sci-fi epic **Mass Effec
 
 Rather than emulating the Xbox 360 hardware at runtime, the original PowerPC machine code in `default.xex` is statically translated into C++ using [ReXGlue](https://github.com/rexglue/rexglue-sdk) and compiled directly to native ARM64 (AArch64) code for Horizon OS. In-game rendering is handled by a custom Vulkan backend built on the open-source Mesa/NVK graphics driver. The game runs on **standard Switch hardware clocks with no overclock required**.
 
-> [!WARNING]
-> **Work-in-progress status & performance targets**
-> The port is in active development. The prologue, Normandy deck exploration, Citadel wards, Mako planet exploration, dialogue trees, and combat encounters are fully playable. At stock console clock rates, the renderer averages roughly **25 FPS** at a native **960x544** scene buffer (ranging from ~20 FPS in foliage-heavy Eden Prime combat to 30+ FPS in interior Normandy/Citadel decks). Frame hitches during the initial visit to a new area subside once Vulkan pipelines are cached to the SD card. See [docs/performance-history.md](docs/performance-history.md) for profiling details and [docs/known-issues.md](docs/known-issues.md) for known limitations.
+> [!IMPORTANT]
+> **Status (December 2026): the project is finished and archived.** No further fixes or releases are planned. The code
+> stays here for anyone who wants to continue it under the licences below.
+>
+> | Console | State |
+> |---|---|
+> | **Switch 1** | The whole game is playable. The last released build is **v0.2.1**, tested on a console. The source has since taken the work of [Mass Effect Cinnamon](https://github.com/jvankooo/masseffect-cinnamon) by jvankooo; that newer state builds (checked with the Russian edition) but has **not** been run on a Switch 1 here. Cinnamon's author measured a mean of 28.9 FPS in handheld mode on stock clocks (English edition, [docs/optimisation.md](docs/optimisation.md)). |
+> | **Switch 2** | Experimental, runs under kaiHEN ([docs/switch2.md](docs/switch2.md)). The Russian edition was played on a console: 1080p output, 29-48 FPS. The English edition, gyro aiming, touch, long sessions and the disc change were not checked. No NRO is released: build it yourself. |
+>
+> What is left unsolved: [docs/known-issues.md](docs/known-issues.md).
 
 > [!NOTE]
 > **Legal game files required**
@@ -57,7 +64,10 @@ sdmc:/switch/masseffect-nx/
 
 ## Controls & Key Mapping
 
-Game controls map directly to Nintendo Switch inputs while matching on-screen UI prompts:
+Game controls map directly to Nintendo Switch inputs while matching on-screen UI prompts. **Gyro aiming:** while ZL
+(aim / zoom) is held, turning the console, the right Joy-Con or a Pro Controller turns the camera; the right stick still
+works on top. `input_gyro` = 0 turns it off, 2 keeps it always on; L + R + X / L + R + Y raise / lower the sensitivity,
+and the settings overlay (L + R + Right) shows and saves it.
 
 <div align="center">
 
@@ -130,16 +140,18 @@ configuration that measured best on a stock-clock console, and each key is descr
 The game always renders its scene at 1280x720 on the Xbox 360. The Switch GPU is one of the two limits of the port, so
 the default configuration draws smaller and scales the finished frame to the screen:
 
-- `video_mode_width = 960` and `video_mode_height = 540` make the game itself believe the screen is 960x540. It sizes its
-  render targets from that, which keeps the emulation of the Xbox 360's EDRAM exact.
-- `masseffect_scene_width = 960` and `masseffect_scene_height = 544` set the internal render resolution (viewport, scene
-  targets, back buffer and the UI layout). The height is 544 and not 540 so the targets stay aligned to the Xbox 360's
-  tiles (multiples of 16 pixels).
+- `video_mode_width = 720` and `video_mode_height = 405` make the game itself believe the screen is 720 wide. It sizes
+  its render targets from that, which keeps the emulation of the Xbox 360's EDRAM exact. The width must equal the scene
+  width: the renderer recognises the scene's depth prepass by that surface pitch.
+- `masseffect_scene_width = 720` and `masseffect_scene_height = 400` set the internal render resolution (viewport, scene
+  targets, back buffer and the UI layout). The height is a multiple of the 16-pixel EDRAM tile; widths from 801 to 880
+  must not be used (they get the pitch of the shadow maps).
+- FXAA smooths the edges of the 720x400 frame (`masseffect_native_output_fxaa`), then FSR 1 scales it to 1280x720.
+  The game's own 2x MSAA is off (`masseffect_game_msaa = 0`): with it the scene was drawn twice per frame.
 
-The internal resolution is the same in handheld and docked mode: it is not chosen from the dock state. Removing the
-four keys restores the game's own 1280x720, which is sharper and slower. Resolutions off the tile grid (800x450, for
-example) were measured as worse, and 1120x624 as about 6 FPS slower on the same route (see
-[docs/performance-history.md](docs/performance-history.md)).
+The internal resolution is the same in handheld and docked mode: it is not chosen from the dock state. 960x544 (the
+default up to v0.2.1) is sharper and slower; removing the four keys restores the game's own 1280x720. 1120x624 was
+measured as about 6 FPS slower than 960x544 on the same route (see [docs/performance-history.md](docs/performance-history.md)).
 
 ## Performance and clocks
 
@@ -151,7 +163,7 @@ configuration through Horizon's own API.
 
 | Mode | CPU | GPU | Memory |
 | --- | --- | --- | --- |
-| Handheld | 1020 MHz | 460.8 MHz (the official Nintendo handheld profile, requested at start-up) | 1331.2 MHz |
+| Handheld | 1020 MHz | 460.8 MHz (the official Nintendo handheld profile, requested at start-up) | 1600 MHz (the official profile of the same GPU clock, `masseffect_switch_ram_1600`; 1331.2 MHz without it) |
 | Docked | 1020 MHz | 768 MHz (system default) | 1600 MHz (system default) |
 
 </div>
@@ -251,13 +263,16 @@ optimization gave no measurable gain (see [docs/toolchain.md](docs/toolchain.md)
 
 ## Known issues
 
-The short list: about 25 FPS instead of 30, dips in a cold start, slow start-up, and one known picture problem (the
-planet behind the title screen is black while the camera pans to the main menu). Everything, with the evidence, is in
-[docs/known-issues.md](docs/known-issues.md).
+The short list: dips to 21-24 FPS in the heaviest crowd scenes, a "PREPARING SHADERS" screen of a minute or two on the
+first start after a shader package update, and one known picture problem (the planet behind the title screen is black
+while the camera pans to the main menu). The Cinnamon settings were measured on the English edition; the Russian
+edition gets the same code with its addresses translated, not yet run on a console. Everything, with the evidence, is
+in [docs/known-issues.md](docs/known-issues.md).
 
 ## Credits & Acknowledgments
 
 - **BioWare and Electronic Arts** — Creators of Mass Effect. This is an unofficial, non-commercial fan-made port with no affiliation.
+- **[jvankooo](https://github.com/jvankooo/masseffect-cinnamon)** — Mass Effect Cinnamon: the 30 FPS work on stock clocks (no game MSAA, no guest depth prepass, size-based culling, inline texture updates, the shader loading screen, FXAA), real occlusion for lens flares, the black-cutscene motion blur fix, gyro aiming and the Windows build, all merged into the source.
 - **[StevensND](https://github.com/StevensND)** — Creator of [NFSMW-NX](https://github.com/StevensND/NFSMW-NX), whose pioneer work on running statically recompiled Xbox 360 games on Nintendo Switch (including the Horizon OS runtime integration, Mesa/NVK driver adaptations, and browser-based shader compilation workflows) served as foundational inspiration and technical reference. *(Note: StevensND is not affiliated with, endorsing, or responsible for this Mass Effect port).*
 - **[madelrandel-blip](https://github.com/madelrandel-blip/NFSMW-Recompiled)** — NFSMW Recompiled, the recompilation project this port started from (the application hooks, configuration, code generator setup and tools).
 - **[Tom Clay](https://github.com/rexglue/rexglue-sdk)** — The ReXGlue SDK, built on the research of the **[Xenia](https://xenia.jp)** team.
@@ -268,9 +283,8 @@ planet behind the title screen is black while the camera pans to the main menu).
 
 ## Support
 
-Bug reports and measurements are welcome on the [issues page](https://github.com/NebadasSwifty/masseffect-nx/issues).
-Before you open one, read [CONTRIBUTING.md](CONTRIBUTING.md): it says what to include (console model, firmware, the
-newest log and your `masseffect.toml`) and what never to attach (game files and anything made from your disc).
+The project is archived: issues and pull requests are closed to new reports, and nothing here is being fixed. Forks are
+welcome. [CONTRIBUTING.md](CONTRIBUTING.md) still describes what a useful log looks like, for whoever picks it up.
 
 ## Legal
 

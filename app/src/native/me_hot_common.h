@@ -44,13 +44,16 @@
 
 #include <rex/platform.h>
 #include <rex/ppc/context.h>
+#include <rex/system/switch2_fold.h>
 
 namespace me::hot {
 
 // Guest memory accessors with the generated code's semantics (big-endian; the +0x1000 physical-range offset of the
 // Windows / Apple-silicon hosts, none on the Switch; no volatile, as tools/pch_no_volatile.py).
-inline uint32_t PhysOff(uint32_t a) {
-#if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && REX_ARCH_ARM64)
+inline int64_t PhysOff(uint32_t a) {
+#if defined(__SWITCH2__)
+  return rex_s2_fold[a >> 24];  // the 360 mirrors folded into one copy (docs/switch2.md)
+#elif REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && REX_ARCH_ARM64)
   return a >= 0xE0000000u ? 0x1000u : 0u;
 #else
   (void)a;

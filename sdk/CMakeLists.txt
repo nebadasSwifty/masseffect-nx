@@ -1,7 +1,9 @@
 # ReXGlue SDK - Xbox 360 Recompilation Toolkit
 cmake_minimum_required(VERSION 3.25)
 
-if(APPLE)
+# A Switch build on a Mac host (devkitA64 has no Objective-C) takes the plain languages.
+# (the toolchain file is read at project(), after this test, so its REXGLUE_PLATFORM_SWITCH is not set yet).
+if(APPLE AND NOT REXGLUE_PLATFORM_SWITCH AND NOT CMAKE_TOOLCHAIN_FILE MATCHES "switch")
     set(REXGLUE_LANGUAGES C CXX OBJC OBJCXX)
 else()
     set(REXGLUE_LANGUAGES C CXX)
