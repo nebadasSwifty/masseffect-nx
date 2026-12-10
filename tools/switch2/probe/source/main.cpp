@@ -9,6 +9,8 @@
 //      aliasing checks through the views
 //   4. Vulkan: device, driver, extensions, features, the formats the renderer uses, limits, memory
 //   5. gyro: six-axis readings while the console is turned (3 s)
+//   6. exceptions: whether a data abort reaches the handler (last, the probe ends there)
+// and between 1 and 3 the heap window of the Switch 2 guest memory plan (one block, mirrors folded).
 #include <switch.h>
 #define VK_USE_PLATFORM_VI_NN 1
 #include <vulkan/vulkan.h>
@@ -20,6 +22,8 @@
 #include <cstring>
 
 #include "../../../../sdk/src/core/guest_memory_switch.h"
+#include <malloc.h>
+#include <switch2/memory/heap.h>
 
 // The port's heap (sdk/src/ui/runtime_switch.cpp): 1 GB, the rest left to the kernel for the guest memory mappings.
 extern "C" size_t __nx_heap_size;
@@ -93,6 +97,91 @@ static void SystemInfo() {
     }
   }
   Log("%s", line);
+  // Every syscall the loader allows: a syscall outside this set kills the process.
+  strcpy(line, "  all hinted:");
+  for (unsigned id = 0; id < 0xC0; id++) {
+    if (!envIsSyscallHinted(id)) continue;
+    char part[8];
+    snprintf(part, sizeof part, " %02X", id);
+    strcat(line, part);
+    if (strlen(line) > 110) {
+      Log("%s", line);
+      strcpy(line, "             ");
+    }
+  }
+  Log("%s", line);
+}
+
+// ---- 2b. heap window -------------------------------------------------------------------------------------------------
+// The Switch 2 guest memory plan (docs/switch2.md): one block of the heap holds the guest window, the 360's mirror
+// views folded into one copy, so it needs 0x90000000 + 0x20001000 bytes (virtual and xex ranges, then physical).
+static uint8_t* g_window;
+static constexpr size_t kWindow = 0x90000000ull + 0x20001000ull;
+
+static void HeapWindow() {
+  Log("== heap window (%zu MB in one block)", kWindow >> 20);
+  Log("  heap: total %llu MB, free %llu MB", (unsigned long long)(heapGetTotalSize() >> 20),
+      (unsigned long long)(heapGetFreeSize() >> 20));
+  const u64 t0 = armGetSystemTick();
+  g_window = static_cast<uint8_t*>(memalign(0x200000, kWindow));
+  const u64 t1 = armGetSystemTick();
+  if (!g_window) {
+    Log("  memalign FAILED");
+    return;
+  }
+  Log("  block at %p in %.1f ms; heap free now %llu MB", g_window, armTicksToNs(t1 - t0) / 1e6,
+      (unsigned long long)(heapGetFreeSize() >> 20));
+  // Touch both ends and the physical range, then time zeroing 256 MB (what a commit costs in this scheme).
+  g_window[0] = 1;
+  g_window[0x8FFFFFFF] = 2;
+  g_window[0x90000000] = 3;
+  g_window[kWindow - 1] = 4;
+  const u64 t2 = armGetSystemTick();
+  memset(g_window + 0x40000000, 0, 0x10000000);
+  const u64 t3 = armGetSystemTick();
+  Log("  ends ok (%d %d %d %d), zeroing 256 MB: %.1f ms", g_window[0], g_window[0x8FFFFFFF], g_window[0x90000000],
+      g_window[kWindow - 1], armTicksToNs(t3 - t2) / 1e6);
+  MemoryInfo mi;
+  u32 pi;
+  if (R_SUCCEEDED(svcQueryMemory(&mi, &pi, reinterpret_cast<u64>(g_window + 0x1000))))
+    Log("  svcQueryMemory: type 0x%X attr 0x%X perm 0x%X, region %llx+%llx", mi.type, mi.attr, mi.perm,
+        (unsigned long long)mi.addr, (unsigned long long)mi.size);
+  // Write watching needs page protection: svcSetMemoryPermission (0x02) on heap pages.
+  if (envIsSyscallHinted(0x02)) {
+    Result rc = svcSetMemoryPermission(g_window + 0x10000, 0x1000, Perm_R);
+    Log("  svcSetMemoryPermission(R) on a heap page: 0x%X", rc);
+    if (R_SUCCEEDED(rc)) {
+      volatile uint8_t v = g_window[0x10000];
+      (void)v;
+      rc = svcSetMemoryPermission(g_window + 0x10000, 0x1000, Perm_Rw);
+      Log("  read through R ok; back to RW: 0x%X", rc);
+    }
+  } else {
+    Log("  svcSetMemoryPermission not allowed");
+  }
+}
+
+// ---- 6. exceptions (last: the probe ends here) ----------------------------------------------------------------------
+// The port catches MMIO accesses and watched-page writes as data aborts (sdk/src/core/exception_handler_switch.cpp,
+// through __libnx_exception_entry and svcReturnFromException). This only checks that an abort reaches the handler.
+extern "C" {
+alignas(16) u8 __nx_exception_stack[0x8000];
+u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
+void __libnx_exception_handler(ThreadExceptionDump* ctx) {
+  Log("  HANDLER REACHED: error_desc 0x%X, far 0x%llx, pc 0x%llx", ctx->error_desc,
+      (unsigned long long)ctx->far.x, (unsigned long long)ctx->pc.x);
+  Log("== exception test done; the probe ends now (an error screen after this is expected)");
+  if (g_log) fclose(g_log);
+  g_log = nullptr;
+}
+}
+
+static void ExceptionTest() {
+  Log("== exception test: reading an unmapped address");
+  Log("  ReturnFromException hinted: %s", envIsSyscallHinted(0x28) ? "y" : "n");
+  volatile u32* bad = reinterpret_cast<volatile u32*>(0x10);
+  const u32 v = *bad;
+  Log("  NO FAULT (read 0x%X)", v);
 }
 
 // ---- 2. cores -------------------------------------------------------------------------------------------------------
@@ -387,17 +476,19 @@ int main(int, char**) {
   Log("masseffect-nx Switch 2 probe (log: sdmc:/switch/masseffect-switch2-probe.log)");
   SystemInfo();
   Cores();
+  HeapWindow();
   GuestMemory();
   Vulkan();
   g_con = consoleInit(nullptr);
   Log("(system, cores, guest memory and Vulkan are in the log file only)");
   Gyro(pad);
-  Log("== done. Press + to exit.");
+  Log("== Press + to run the last test (an exception; the probe closes after it).");
   while (appletMainLoop()) {
     padUpdate(&pad);
     if (padGetButtonsDown(&pad) & HidNpadButton_Plus) break;
     consoleUpdate(g_con);
   }
+  ExceptionTest();
   if (g_log) fclose(g_log);
   consoleExit(g_con);
   return 0;
