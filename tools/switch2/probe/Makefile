@@ -46,7 +46,7 @@ APP_AUTHOR	:=	masseffect-nx
 BUILD		:=	build
 SOURCES		:=	source
 DATA		:=	data
-INCLUDES	:=	include
+INCLUDES	:=	include ../../../sdk/include
 #ROMFS	:=	romfs
 
 #---------------------------------------------------------------------------------

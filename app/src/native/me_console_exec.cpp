@@ -38,6 +38,7 @@
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <chrono>
 #include <cstdint>
@@ -92,13 +93,13 @@ constexpr uint32_t kPlayerFExec = 60, kPlayerActor = 64, kControllerPawn = 492;
 
 uint32_t Load32(const uint8_t* base, uint32_t address) {
   uint32_t v = 0;
-  std::memcpy(&v, base + address, sizeof(v));
+  std::memcpy(&v, RexGuestHost(base, address), sizeof(v));
   return __builtin_bswap32(v);
 }
 
 void Store32(uint8_t* base, uint32_t address, uint32_t value) {
   value = __builtin_bswap32(value);
-  std::memcpy(base + address, &value, sizeof(value));
+  std::memcpy(RexGuestHost(base, address), &value, sizeof(value));
 }
 
 std::vector<std::string> Split(const std::string& text) {

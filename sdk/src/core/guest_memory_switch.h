@@ -212,6 +212,14 @@ size_t RexGmLayoutSummary(char* buf, size_t cap);
 typedef void (*RexGmEmitFn)(const char* line);
 void RexGmTlbBenchmark(size_t bytes, size_t loads, RexGmEmitFn emit);
 
+#if defined(__SWITCH2__)
+/*
+ * Switch 2 (guest_memory_switch2.cpp): cuts the guest window off the front of the heap the loader gave, before malloc
+ * is set up. Call from __libnx_initheap with that heap; on success *addr and *size describe what is left for malloc.
+ */
+bool RexGmSwitch2CarveHeap(uintptr_t* addr, size_t* size);
+#endif
+
 #define REX_GM_ERR_NOMEM    0xFFFF0001u  /* memalign of the backing store failed */
 #define REX_GM_ERR_NOCODEVA 0xFFFF0002u  /* no free space left in the code region */
 

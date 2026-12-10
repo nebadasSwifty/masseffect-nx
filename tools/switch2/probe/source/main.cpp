@@ -12,6 +12,8 @@
 //   6. exceptions: whether a data abort reaches the handler (last, the probe ends there)
 // and between 1 and 3 the heap window of the Switch 2 guest memory plan (one block, mirrors folded).
 #include <switch.h>
+
+#include <rex/system/switch2_guest_access.h>
 #define VK_USE_PLATFORM_VI_NN 1
 #include <vulkan/vulkan.h>
 
@@ -115,13 +117,11 @@ static void SystemInfo() {
 // ---- 2b. heap window -------------------------------------------------------------------------------------------------
 // The Switch 2 guest memory plan (docs/switch2.md): one block of the heap holds the guest window, the 360's mirror
 // views folded into one copy, so it needs 0x90000000 + 0x20001000 bytes (virtual and xex ranges, then physical).
-static uint8_t* g_window;
-static constexpr size_t kWindow = 0x90000000ull + 0x20001000ull;
 static size_t g_override_size;
+static bool g_carved;
 
-// memalign of the whole window failed (fourth run, 2026-12-10, 8845 MB free), so the window is cut off the front of
-// the loader's heap before malloc sees it, the way the port's own __libnx_initheap (app/src/me_packaged.cpp) already
-// adjusts that heap. malloc gets the rest.
+// The port's __libnx_initheap (app/src/me_packaged.cpp) cuts the guest window off the front of the loader's heap with
+// RexGmSwitch2CarveHeap before malloc sees it; the probe does the same.
 extern "C" char* fake_heap_start;
 extern "C" char* fake_heap_end;
 extern "C" void __libnx_initheap(void) {
@@ -137,87 +137,21 @@ extern "C" void __libnx_initheap(void) {
     addr = reinterpret_cast<uintptr_t>(a);
   }
   g_override_size = size;
-  const uintptr_t win = (addr + 0x1FFFFF) & ~uintptr_t(0x1FFFFF);
-  const uintptr_t rest = (win + kWindow + 0xFFFF) & ~uintptr_t(0xFFFF);
-  if (rest + 0x40000000ull <= addr + size) {  // keep at least 1 GB for malloc
-    const uintptr_t end = addr + size;
-    g_window = reinterpret_cast<uint8_t*>(win);
-    addr = rest;
-    size = end - rest;
-  }
+  g_carved = RexGmSwitch2CarveHeap(&addr, &size);
   fake_heap_start = reinterpret_cast<char*>(addr);
   fake_heap_end = reinterpret_cast<char*>(addr) + size;
 }
 
 static void HeapWindow() {
-  Log("== heap window (%zu MB cut off the front of the heap)", kWindow >> 20);
+  Log("== heap (guest window carved by RexGmSwitch2CarveHeap: %s)", g_carved ? "yes" : "NO");
   Log("  loader heap %zu MB; malloc heap: total %llu MB, free %llu MB", g_override_size >> 20,
       (unsigned long long)(heapGetTotalSize() >> 20), (unsigned long long)(heapGetFreeSize() >> 20));
-  if (!g_window) {
-    Log("  no window (heap too small)");
-    return;
-  }
-  Log("  window at %p", g_window);
-  // What malloc itself can hand out in one piece, for the record.
   static const size_t kSizesMb[] = {256, 1024, 2048};
   for (size_t mb : kSizesMb) {
     void* p = malloc(mb << 20);
     Log("  malloc(%zu MB): %s", mb, p ? "ok" : "FAILED");
     free(p);
   }
-  // Touch both ends and the physical range, then time zeroing 256 MB (what a commit costs in this scheme).
-  g_window[0] = 1;
-  g_window[0x8FFFFFFF] = 2;
-  g_window[0x90000000] = 3;
-  g_window[kWindow - 1] = 4;
-  Log("  ends ok");
-  const u64 t2 = armGetSystemTick();
-  memset(g_window + 0x40000000, 0, 0x10000000);
-  const u64 t3 = armGetSystemTick();
-  Log("  zeroing 256 MB: %.1f ms", armTicksToNs(t3 - t2) / 1e6);
-  MemoryInfo mi;
-  u32 pi;
-  if (R_SUCCEEDED(svcQueryMemory(&mi, &pi, reinterpret_cast<u64>(g_window + 0x1000))))
-    Log("  svcQueryMemory: type 0x%X attr 0x%X perm 0x%X, region %llx+%llx", mi.type, mi.attr, mi.perm,
-        (unsigned long long)mi.addr, (unsigned long long)mi.size);
-  // Write watching needs page protection: svcSetMemoryPermission (0x02) on heap pages.
-  if (envIsSyscallHinted(0x02)) {
-    Result rc = svcSetMemoryPermission(g_window + 0x10000, 0x1000, Perm_R);
-    Log("  svcSetMemoryPermission(R) on a heap page: 0x%X", rc);
-    if (R_SUCCEEDED(rc)) {
-      volatile uint8_t v = g_window[0x10000];
-      (void)v;
-      rc = svcSetMemoryPermission(g_window + 0x10000, 0x1000, Perm_Rw);
-      Log("  read through R ok; back to RW: 0x%X", rc);
-    }
-  } else {
-    Log("  svcSetMemoryPermission not allowed");
-  }
-}
-
-// ---- 6. exceptions (last: the probe ends here) ----------------------------------------------------------------------
-// The port catches MMIO accesses and watched-page writes as data aborts (sdk/src/core/exception_handler_switch.cpp,
-// through __libnx_exception_entry and svcReturnFromException). This only checks that an abort reaches the handler.
-extern "C" {
-alignas(16) u8 __nx_exception_stack[0x8000];
-u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
-void __libnx_exception_handler(ThreadExceptionDump* ctx) {
-  // File only: nothing that draws or takes the console's locks.
-  if (g_log) {
-    fprintf(g_log, "  HANDLER REACHED: error_desc 0x%X, far 0x%llx, pc 0x%llx\n", ctx->error_desc,
-            (unsigned long long)ctx->far.x, (unsigned long long)ctx->pc.x);
-    fclose(g_log);
-    g_log = nullptr;
-  }
-}
-}
-
-static void ExceptionTest() {
-  Log("== exception test: reading an unmapped address");
-  Log("  ReturnFromException hinted: %s", envIsSyscallHinted(0x28) ? "y" : "n");
-  volatile u32* bad = reinterpret_cast<volatile u32*>(0x10);
-  const u32 v = *bad;
-  Log("  NO FAULT (read 0x%X)", v);
 }
 
 // ---- 2. cores -------------------------------------------------------------------------------------------------------
@@ -242,10 +176,35 @@ static void Cores() {
 }
 
 // ---- 3. guest memory ------------------------------------------------------------------------------------------------
+// MMIO stand-ins: the port's are in sdk/src/system/mmio_handler.cpp (a registered range, else the folded memory).
+static int g_mmio_loads, g_mmio_stores;
+static uint32_t g_mmio_last;
+extern "C" uint64_t rex_s2_mmio_load(uint32_t address, int size) {
+  g_mmio_loads++;
+  g_mmio_last = address;
+  return 0x11223344u + uint32_t(size);
+}
+extern "C" void rex_s2_mmio_store(uint32_t address, uint64_t value, int size) {
+  (void)value;
+  (void)size;
+  g_mmio_stores++;
+  g_mmio_last = address;
+}
+
+__attribute__((noinline)) static uint32_t SumFolded(uint8_t* base, uint32_t start, uint32_t count) {
+  uint32_t s = 0;
+  for (uint32_t i = 0; i < count; i++) s += REX_LOAD_U32(start + (i & 0xFFFF) * 4);
+  return s;
+}
+__attribute__((noinline)) static uint32_t SumPlain(uint8_t* base, uint32_t start, uint32_t count) {
+  uint32_t s = 0;
+  for (uint32_t i = 0; i < count; i++) s += __builtin_bswap32(*reinterpret_cast<uint32_t*>(base + start + (i & 0xFFFF) * 4));
+  return s;
+}
+
 static void GuestMemory() {
-  Log("== guest memory (the port's guest_memory_switch.cpp)");
-  // sdk/src/system/xmemory.cpp: mapping 0x120000000 + the allocation granularity (4 KB), and map_info[].
-  constexpr size_t kMapping = 0x120000000ull + 0x1000;
+  Log("== guest memory (the port's guest_memory_switch2.cpp and the generated code's access macros)");
+  constexpr size_t kMapping = 0x120000000ull + 0x1000;  // sdk/src/system/xmemory.cpp
   struct View {
     uint64_t start, end, target;
   };
@@ -256,15 +215,11 @@ static void GuestMemory() {
       {0xC0000000, 0xDFFFFFFF, 0x100000000ull},   {0xE0000000, 0xFFFFFFFF, 0x100001000ull},
       {0x100000000, 0x11FFFFFFF, 0x100000000ull},
   };
-  // The commit path calls svcMapProcessCodeMemory, svcSetProcessMemoryPermission and svcMapProcessMemory. A syscall
-  // outside the process's permissions kills it, so the test only runs where the loader says they are allowed
-  // (first probe run on a Switch 2 with kaiHEN, 2026-12-10: they are not, and the probe died in the first commit).
-  if (!envIsSyscallHinted(0x77) || !envIsSyscallHinted(0x73) || !envIsSyscallHinted(0x74)) {
-    Log("  SKIPPED: MapProcessCodeMemory/SetProcessMemoryPermission/MapProcessMemory not allowed for this process");
-    return;
-  }
-  RexGmConfigure(0);  // guest_memory_large_pages = 0, the shipped default
-  Log("  RexGmInit(0x%zX) ...", kMapping);
+  int fails = 0;
+  auto check = [&](const char* what, bool ok) {
+    Log("  %-52s %s", what, ok ? "ok" : "FAILED");
+    fails += !ok;
+  };
   uint8_t* base = RexGmInit(kMapping);
   if (!base) {
     Log("  RexGmInit FAILED, last result 0x%X", RexGmLastResult());
@@ -272,48 +227,72 @@ static void GuestMemory() {
   }
   Log("  window at %p, protection mode %d", base, RexGmProtectionMode());
   for (const View& v : kViews) {
-    const bool ok = RexGmAddView(base + v.start, v.target, v.end - v.start + 1);
-    if (!ok) {
-      Log("  AddView %09" PRIX64 " FAILED, last result 0x%X", v.start, RexGmLastResult());
+    if (!RexGmAddView(base + v.start, v.target, v.end - v.start + 1)) {
+      Log("  AddView %09" PRIX64 " FAILED", v.start);
       return;
     }
   }
-  Log("  9 views registered");
-  // Commit what the checks touch: virtual offset 0, the 0x80000000 range, the physical range.
-  struct C {
-    size_t off, len;
-  } commits[] = {{0x0, 0x10000}, {0x80000000ull, 0x10000}, {0x100000000ull, 0x10000}};
-  for (const C& c : commits) {
-    if (!RexGmCommit(c.off, c.len, REX_GM_WRITE)) {
-      Log("  Commit 0x%zX FAILED, last result 0x%X", c.off, RexGmLastResult());
-      return;
-    }
+  // The mirror ranges are closed: any unfolded access there would kill the process at the faulting instruction.
+  MemoryInfo mi;
+  u32 pi;
+  const uint64_t probes[] = {0x7F000000, 0x90000000, 0xA0000000, 0xFFFFF000, 0x80000000, 0x100000000ull};
+  for (uint64_t off : probes) {
+    if (R_SUCCEEDED(svcQueryMemory(&mi, &pi, reinterpret_cast<u64>(base + off))))
+      Log("  window +%09llX: perm 0x%X (region +%llX, %llu MB)", (unsigned long long)off, mi.perm,
+          (unsigned long long)(mi.addr - reinterpret_cast<u64>(base)), (unsigned long long)(mi.size >> 20));
   }
-  Log("  commits ok: %zu bytes committed, %zu mapped, %zu chunks", RexGmCommittedBytes(), RexGmMappedBytes(),
-      RexGmChunkCount());
-  // Aliasing: 0x80000000 and 0x90000000 both show offset 0x80000000; 0xA0000000, 0xC0000000 and 0x100000000 show the
-  // physical range at 0x100000000; 0xE0000000 shows it 4 KB further on.
-  volatile uint32_t* a = reinterpret_cast<volatile uint32_t*>(base + 0x80000000ull + 0x100);
-  volatile uint32_t* b = reinterpret_cast<volatile uint32_t*>(base + 0x90000000ull + 0x100);
-  *a = 0x13572468u;
-  Log("  0x80000000 -> 0x90000000: %s (read 0x%08X)", *b == 0x13572468u ? "ok" : "MISMATCH", unsigned(*b));
-  volatile uint32_t* p = reinterpret_cast<volatile uint32_t*>(base + 0xA0001000ull + 0x40);
-  *p = 0xCAFEF00Du;
-  const uint32_t c0 = *reinterpret_cast<volatile uint32_t*>(base + 0xC0001000ull + 0x40);
-  const uint32_t e0 = *reinterpret_cast<volatile uint32_t*>(base + 0xE0000000ull + 0x40);
-  const uint32_t ph = *reinterpret_cast<volatile uint32_t*>(base + 0x100001000ull + 0x40);
-  Log("  0xA0001040 -> 0xC0001040 %s, 0xE0000040 %s, 0x100001040 %s", c0 == 0xCAFEF00Du ? "ok" : "MISMATCH",
-      e0 == 0xCAFEF00Du ? "ok" : "MISMATCH", ph == 0xCAFEF00Du ? "ok" : "MISMATCH");
+  // Commit what the checks touch (offsets in the window, as xmemory.cpp commits through its heaps).
+  const u64 t0 = armGetSystemTick();
+  const bool c1 = RexGmCommit(0x0, 0x10000, REX_GM_WRITE) && RexGmCommit(0x80000000ull, 0x10000, REX_GM_WRITE) &&
+                  RexGmCommit(0x100000000ull, 0x10000, REX_GM_WRITE) && RexGmCommit(0x40000000, 0x10000000, REX_GM_WRITE);
+  const u64 t1 = armGetSystemTick();
+  check("commits", c1);
+  Log("  commit time %.1f ms for 256 MB + 192 KB; committed %zu KB", armTicksToNs(t1 - t0) / 1e6,
+      RexGmCommittedBytes() >> 10);
+  // Folding through the generated code's macros.
+  REX_STORE_U32(0x80000100u, 0x13572468u);
+  check("0x80000100 seen at 0x90000100", REX_LOAD_U32(0x90000100u) == 0x13572468u);
+  check("big-endian in memory", base[0x80000100] == 0x13);
+  REX_STORE_U32(0xA0001040u, 0xCAFEF00Du);
+  check("0xA0001040 seen at 0xC0001040", REX_LOAD_U32(0xC0001040u) == 0xCAFEF00Du);
+  check("0xA0001040 seen at 0xE0000040", REX_LOAD_U32(0xE0000040u) == 0xCAFEF00Du);
+  check("0xA0001040 at window +0x100001040", __builtin_bswap32(*reinterpret_cast<uint32_t*>(base + 0x100001040ull)) == 0xCAFEF00Du);
+  REX_STORE_U64(0xDFFFFF00u, 0x0102030405060708ull);
+  check("64-bit 0xDFFFFF00 seen at 0xBFFFFF00", REX_LOAD_U64(0xBFFFFF00u) == 0x0102030405060708ull);
+  check("REX_RAW_ADDR(0xC0001040) == REX_RAW_ADDR(0xA0001040)", REX_RAW_ADDR(0xC0001040u) == REX_RAW_ADDR(0xA0001040u));
+  REX_STORE_U16(0x00001000u, 0xBEEF);
+  check("virtual 0x00001000 not folded", base[0x1000] == 0xBE && base[0x1001] == 0xEF);
+  // 0x7Fxxxxxx goes to the MMIO path, nothing else does.
+  const uint32_t m = REX_LOAD_U32(0x7FC80010u);
+  REX_STORE_U32(0x7FC80014u, 5u);
+  check("0x7FC80010 load and store went to MMIO",
+        g_mmio_loads == 1 && g_mmio_stores == 1 && m == 0x11223348u && g_mmio_last == 0x7FC80014u);
+  // Decommit then commit again: the page reads as zeros, like a fresh mapping.
+  RexGmDecommit(0x40000000, 0x1000);
+  REX_STORE_U32(0x40000010u, 0xFFFFFFFFu);
+  RexGmCommit(0x40000000, 0x1000, REX_GM_WRITE);
+  check("recommitted page zeroed", REX_LOAD_U32(0x40000010u) == 0);
+  REX_STORE_U32(0x40001010u, 7u);
+  RexGmCommit(0x40000000, 0x2000, REX_GM_WRITE);
+  check("committed page kept on a second commit", REX_LOAD_U32(0x40001010u) == 7u);
   RexGmAccess old = REX_GM_NONE;
-  const bool prot = RexGmProtect(base + 0x1000, 0x1000, REX_GM_READ, &old);
-  Log("  Protect read-only: %s (old %d)", prot ? "ok" : "FAILED", int(old));
+  check("Protect (recorded only)", RexGmProtect(base + 0x1000, 0x1000, REX_GM_READ, &old));
+  REX_STORE_U8(0x00001000u, 0x42);
+  check("write to a read-only page does not fault", base[0x1000] == 0x42);
   RexGmProtect(base + 0x1000, 0x1000, REX_GM_WRITE, &old);
+  // What the fold costs against plain base + address: 256 KB of 0xA0 (folded) addresses, 64 M loads each.
+  constexpr uint32_t kLoads = 64u << 20;
+  const u64 f0 = armGetSystemTick();
+  const uint32_t sf = SumFolded(base, 0xA0010000u, kLoads);
+  const u64 f1 = armGetSystemTick();
+  const uint32_t sp = SumPlain(base, 0x40010000u, kLoads);
+  const u64 f2 = armGetSystemTick();
+  Log("  64 M loads: folded %.1f ms, plain %.1f ms (sums %08X %08X)", armTicksToNs(f1 - f0) / 1e6,
+      armTicksToNs(f2 - f1) / 1e6, sf, sp);
   char summary[1024];
   RexGmLayoutSummary(summary, sizeof summary);
   for (char* line = strtok(summary, "\n"); line; line = strtok(nullptr, "\n")) Log("  %s", line);
-  Info("UsedMemorySize after", InfoType_UsedMemorySize);
-  RexGmShutdown();
-  Log("  shut down");
+  Log("  %s: %d check(s) failed", fails ? "GUEST MEMORY FAILED" : "guest memory ok", fails);
 }
 
 // ---- 4. Vulkan ------------------------------------------------------------------------------------------------------
@@ -518,13 +497,12 @@ int main(int, char**) {
   g_con = consoleInit(nullptr);
   Log("(system, cores, guest memory and Vulkan are in the log file only)");
   Gyro(pad);
-  Log("== Press + to run the last test (an exception; the probe closes after it).");
+  Log("== Press + to close the probe.");
   while (appletMainLoop()) {
     padUpdate(&pad);
     if (padGetButtonsDown(&pad) & HidNpadButton_Plus) break;
     consoleUpdate(g_con);
   }
-  ExceptionTest();
   if (g_log) fclose(g_log);
   consoleExit(g_con);
   return 0;

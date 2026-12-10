@@ -34,6 +34,7 @@
 #include <rex/ppc/func.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <algorithm>
 #include <cstdint>
@@ -75,21 +76,21 @@ using me::switch_text::WholeEntry;
 
 uint32_t Load32(const uint8_t* base, uint32_t a) {
   uint32_t v;
-  std::memcpy(&v, base + a, 4);
+  std::memcpy(&v, RexGuestHost(base, a), 4);
   return __builtin_bswap32(v);
 }
 void Store32(uint8_t* base, uint32_t a, uint32_t v) {
   v = __builtin_bswap32(v);
-  std::memcpy(base + a, &v, 4);
+  std::memcpy(RexGuestHost(base, a), &v, 4);
 }
 uint16_t Load16(const uint8_t* base, uint32_t a) {
   uint16_t v;
-  std::memcpy(&v, base + a, 2);
+  std::memcpy(&v, RexGuestHost(base, a), 2);
   return __builtin_bswap16(v);
 }
 void Store16(uint8_t* base, uint32_t a, uint16_t v) {
   v = __builtin_bswap16(v);
-  std::memcpy(base + a, &v, 2);
+  std::memcpy(RexGuestHost(base, a), &v, 2);
 }
 
 std::u16string Utf8To16(const char* s) {

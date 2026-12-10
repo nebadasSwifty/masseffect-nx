@@ -101,6 +101,10 @@ void MakeDirs(const char* dir) {
 
 extern "C" char* fake_heap_start;
 extern "C" char* fake_heap_end;
+#if defined(__SWITCH2__)
+// sdk/src/core/guest_memory_switch2.cpp: the guest window is cut off the front of the heap (docs/switch2.md).
+extern "C" bool RexGmSwitch2CarveHeap(uintptr_t* addr, size_t* size);
+#endif
 
 // The newlib heap, in both modes the one the NRO has always run with.
 //
@@ -140,6 +144,14 @@ extern "C" void __libnx_initheap(void) {
     if (size > 0x4000000 * 8) size -= 0x4000000;
     if (R_FAILED(svcSetHeapSize(&addr, size))) diagAbortWithResult(MAKERESULT(Module_Libnx, LibnxError_HeapAllocFailed));
   }
+#if defined(__SWITCH2__)
+  // Under kaiHEN nothing can be mapped into a reserved window, so the guest window is part of this heap, taken before
+  // malloc sees it (tested with tools/switch2/probe: 4.5 GB of an 8880 MB heap, 2 GB mallocs still fine).
+  {
+    uintptr_t heap = reinterpret_cast<uintptr_t>(addr);
+    if (RexGmSwitch2CarveHeap(&heap, &size)) addr = reinterpret_cast<void*>(heap);
+  }
+#endif
   fake_heap_start = static_cast<char*>(addr);
   fake_heap_end = static_cast<char*>(addr) + size;
 }

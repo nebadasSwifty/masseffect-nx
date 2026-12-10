@@ -17,6 +17,7 @@
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <algorithm>
 #include <atomic>
@@ -72,7 +73,7 @@ extern "C" double me_cull_max_distance_sq(double max_sq, uint32_t scene_info, ui
   const Settings& s = Get();
   if (!s.on || !scene_info) return max_sq;
   uint32_t bits;
-  std::memcpy(&bits, base + scene_info + 68, sizeof(bits));
+  std::memcpy(&bits, RexGuestHost(base, scene_info + 68), sizeof(bits));
   bits = __builtin_bswap32(bits);
   float radius;
   std::memcpy(&radius, &bits, sizeof(radius));

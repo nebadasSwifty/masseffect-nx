@@ -105,6 +105,67 @@ First run, 2026-12-10 (firmware 20.0.0, kaiHEN, started from hbmenu as an applic
 cd tools/switch2/probe && make DEVKITPRO=/opt/devkitpro    # from a path without spaces
 ```
 
+## Guest memory on the Switch 2
+
+What the probe found under kaiHEN (runs 1 to 6, 2026-12-10), and what the port does about it:
+
+- **No aliasing.** The loader allows syscalls 0x01-0x29, 0x2C, 0x2D, 0x32-0x36 and 0x80. Nothing that maps one memory
+  at two addresses (`svcMapProcessMemory`, `svcMapProcessCodeMemory`, code memory 0x4B/0x4C, shared memory 0x50).
+  `svcMapPhysicalMemory` is listed but needs a system resource homebrew does not have (0xFA01 in the NFSU Switch 2
+  port, which hit the same wall and carves its guest window from the heap).
+- **No exceptions.** A data abort never reaches `__libnx_exception_handler` (tested with a handler that only writes a
+  file): the kernel ends the process. So nothing may fault on purpose: no lazy commit, no MMIO by fault, no write
+  watching by protection.
+- **What works.** The loader heap is 8880 MB. A 4.5 GB block cut off its front in `__libnx_initheap`, 2 MB aligned,
+  leaves malloc (and with it OunceVK, whose single memory heap is malloc's) the rest; 2 GB `malloc`s still succeed.
+  `svcSetMemoryPermission` works on those heap pages. Zeroing 256 MB takes 15 ms.
+
+The design, all under `__SWITCH2__` (the Switch 1 build is unchanged):
+
+1. **One copy of every mirrored range.** The window keeps the layout of today (mapping offsets: virtual 0x00000000,
+   xex 0x80000000, physical 0x100000000), but only the canonical ranges hold data. Every guest address is folded to its
+   canonical host offset by its top byte (`rex_s2_fold[addr >> 24]`, added where the other ports add
+   `REX_PHYS_HOST_OFFSET`):
+
+   | guest range | is | host offset |
+   |---|---|---|
+   | 0x00000000-0x7EFFFFFF, 0x80000000-0x8FFFFFFF | itself | addr |
+   | 0x7F000000-0x7FFFFFFF | physical 0 (GPU writeback; MMIO, see 3) | addr + 0x81000000 |
+   | 0x90000000-0x9FFFFFFF | the xex range | addr - 0x10000000 |
+   | 0xA0000000-0xBFFFFFFF | physical | addr + 0x60000000 |
+   | 0xC0000000-0xDFFFFFFF | physical | addr + 0x40000000 |
+   | 0xE0000000-0xFFFFFFFF | physical + 4 KB | addr + 0x20001000 |
+
+   The generated code reaches memory only through the macros of `sdk/resources/templates/codegen/pch_h.inja`
+   (`lwarx`/`stwcx`, `dcbz` and vector loads through `REX_RAW_ADDR`); the hand-written natives have their own copies
+   (`app/src/native/me_hot_compat.h`, `me_audio_dsp.h`); host code goes through `Memory::TranslateVirtual`. All of them
+   fold. The D-form split (`REX_ADDR_D`) is off on the Switch 2, as on Windows and macOS.
+2. **The mirror ranges are closed.** `svcSetMemoryPermission(Perm_None)` on 0x7F000000-0x7FFFFFFF and
+   0x90000000-0xFFFFFFFF of the window: an address that was not folded ends the process at the access that missed,
+   instead of reading a stale copy.
+3. **MMIO without faults.** Every plain load and store to 0x7Fxxxxxx takes a branch to the MMIO handler (registered
+   ranges, as `REX_MM_*` do) and otherwise to the folded physical memory.
+4. **Commit is zeroing.** The guest memory core for the Switch 2 (`sdk/src/core/guest_memory_switch2.cpp`, same
+   `RexGm*` interface) maps nothing: a commit zeroes the pages that were not committed before (a bitmap over the
+   canonical pages), a decommit forgets them. Protection is only recorded (`RexGmQueryProtect` answers what was set),
+   never applied: a watched page cannot fault. The native renderer watches no memory; the SDK's own GPU path
+   (`shared_memory.cpp`, `primitive_processor.cpp`) then sees no CPU writes to watched ranges, a known limit.
+5. **The heap carve.** `app/src/me_packaged.cpp`'s `__libnx_initheap` calls `RexGmSwitch2CarveHeap` before malloc
+   is set up: 4608 MB for the window (2 MB aligned), the rest for malloc and OunceVK.
+6. **Host code.** `Memory::TranslateVirtual` / `TranslateRelative` fold; `HostToGuestVirtual` answers, for a page of
+   the physical copy, the 0xA0000000 / 0xC0000000 / 0xE0000000 view that committed it. Native helpers that read guest
+   memory through `base + address` use `RexGuestHost(base, address)` (`rex/system/switch2_fold.h`), and
+   `PhysOff` in `me_hot_common.h` is the fold. Guest loads and stores are not volatile, as `tools/pch_no_volatile.py`
+   makes them on the Switch 1.
+
+Probe run 6 (2026-12-10) built `guest_memory_switch2.cpp` and the access macros unchanged and checked them on the
+console: all 15 checks pass. The carve leaves malloc 4269 MB (2 GB `malloc` ok). `svcQueryMemory` shows the mirror
+ranges at perm 0 and the canonical ones RW. Stores through one mirror read back through the others
+(0x80/0x90, 0xA0/0xC0/0xE0, 64-bit across 0xBF/0xDF). 0x7F accesses reach the MMIO hook. A recommitted page reads
+zeros and a committed one is kept. A write to a "read-only" page does not fault. Committing 256 MB takes 15.7 ms. The
+fold costs 16% on a load-only loop (64 M loads: 135.5 ms folded, 116.9 ms plain), less in real code. Not tested yet:
+the game itself (it needs the generated code and the game files on a Switch 2).
+
 ## Building the Switch 2 NRO
 
 Same inputs as the Switch 1 build (docs/building.md: third-party sources, `tools/codegen.sh` with your disc), but no

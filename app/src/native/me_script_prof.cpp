@@ -27,6 +27,7 @@
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <switch.h>
 
@@ -54,7 +55,7 @@ namespace g = me::tour_guest;
 
 uint32_t Load32(const uint8_t* base, uint32_t address) {
   uint32_t v = 0;
-  std::memcpy(&v, base + address, sizeof(v));
+  std::memcpy(&v, RexGuestHost(base, address), sizeof(v));
   return __builtin_bswap32(v);
 }
 

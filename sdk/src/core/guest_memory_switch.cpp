@@ -1,6 +1,6 @@
 /* See guest_memory_switch.h for the design and the reason behind each decision. */
 
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) && !defined(__SWITCH2__)  /* Switch 2: guest_memory_switch2.cpp */
 
 #include "guest_memory_switch.h"
 

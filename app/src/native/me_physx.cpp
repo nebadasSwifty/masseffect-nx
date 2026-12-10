@@ -16,6 +16,7 @@
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <atomic>
 #include <cstdint>
@@ -34,12 +35,12 @@ std::atomic<uint64_t> g_warnings{0};
 // Guest addresses map 1:1 onto base on the Switch (no 0xE0000000 physical offset).
 uint32_t Load32(const uint8_t* base, uint32_t address) {
   uint32_t v;
-  std::memcpy(&v, base + address, 4);
+  std::memcpy(&v, RexGuestHost(base, address), 4);
   return __builtin_bswap32(v);
 }
 void Store32(uint8_t* base, uint32_t address, uint32_t value) {
   value = __builtin_bswap32(value);
-  std::memcpy(base + address, &value, 4);
+  std::memcpy(RexGuestHost(base, address), &value, 4);
 }
 }  // namespace
 

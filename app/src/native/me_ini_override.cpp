@@ -27,6 +27,7 @@
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <cstdint>
 #include <cstring>
@@ -60,13 +61,13 @@ constexpr uint32_t kFilePairSize = 48, kFileInPair = 16;
 
 uint32_t Load32(const uint8_t* base, uint32_t address) {
   uint32_t v = 0;
-  std::memcpy(&v, base + address, sizeof(v));
+  std::memcpy(&v, RexGuestHost(base, address), sizeof(v));
   return __builtin_bswap32(v);
 }
 
 void Store32(uint8_t* base, uint32_t address, uint32_t value) {
   value = __builtin_bswap32(value);
-  std::memcpy(base + address, &value, sizeof(value));
+  std::memcpy(RexGuestHost(base, address), &value, sizeof(value));
 }
 
 struct Override {

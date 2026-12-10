@@ -69,6 +69,7 @@
 #include <xxhash.h>
 #include <rex/filesystem.h>
 #include <rex/graphics/registers.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include "masseffect/masseffect_deferred_recording.h"
 #include "masseffect/masseffect_native_targets.h"
@@ -3935,7 +3936,7 @@ bool HasEntry(uint32_t object) {
 void NoteShaderObject(const uint8_t* base, uint32_t object, bool vertex) {
   const masseffect::native::ShadersNative* library = g_library.load(std::memory_order_acquire);
   if (!library || object < 0x40000000 || object >= 0x7F000000) return;
-  auto load32 = [base](uint32_t a) { return rex::memory::load_and_swap<uint32_t>(base + a); };
+  auto load32 = [base](uint32_t a) { return rex::memory::load_and_swap<uint32_t>(RexGuestHost(base, a)); };
   if ((load32(object) & 0xFF) != (vertex ? 6u : 7u)) return;
   // Objects whose work is finished (seen and code-mapped: the locked path below only returns for them) are
   // remembered per game thread, so the per-draw call skips the shared mutex (contended with the ring thread).
@@ -3957,7 +3958,7 @@ void NoteShaderObject(const uint8_t* base, uint32_t object, bool vertex) {
       const uint32_t sh = header + load32(header + 24);
       const uint32_t mc_offset = load32(sh), mc_bytes = load32(sh + 4);
       if (mc < 0xA0000000u || !mc_bytes || mc_bytes > 0x40000) return;
-      const uint64_t h = CodeHash(base + mc + mc_offset, mc_bytes / 4);
+      const uint64_t h = CodeHash(RexGuestHost(base, mc + mc_offset), mc_bytes / 4);
       auto [slot, inserted] = g_by_code.emplace(h, it->second);
       if (!inserted && slot->second != it->second) ++g_code_conflicts;
       g_code_mapped.insert(object);
@@ -3975,8 +3976,8 @@ void NoteShaderObject(const uint8_t* base, uint32_t object, bool vertex) {
     return;
   }
   std::vector<uint8_t> container(virtual_size + physical_size);
-  std::memcpy(container.data(), base + header, virtual_size);
-  std::memcpy(container.data() + virtual_size, base + microcode, physical_size);
+  std::memcpy(container.data(), RexGuestHost(base, header), virtual_size);
+  std::memcpy(container.data() + virtual_size, RexGuestHost(base, microcode), physical_size);
   const masseffect::native::ShaderEntry* entry = library->IdentifyContainer(container);
   if (!entry && vertex) {
     std::lock_guard<std::mutex> lock(g_by_address_mutex);
@@ -4054,12 +4055,12 @@ void NoteShaderObject(const uint8_t* base, uint32_t object, bool vertex) {
 void NoteDrawCall(const uint8_t* base, uint32_t type, uint32_t r5, uint32_t r6, uint32_t r7) {
   if (!g_native_active.load(std::memory_order_acquire)) return;
   constexpr uint32_t kDevice = 0x4004B000;  // the D3D device object
-  const uint32_t vs = rex::memory::load_and_swap<uint32_t>(base + kDevice + 12416);
-  const uint32_t ps = rex::memory::load_and_swap<uint32_t>(base + kDevice + 12412);
+  const uint32_t vs = rex::memory::load_and_swap<uint32_t>(RexGuestHost(base, kDevice + 12416));
+  const uint32_t ps = rex::memory::load_and_swap<uint32_t>(RexGuestHost(base, kDevice + 12412));
   NoteShaderObject(base, vs, true);
   NoteShaderObject(base, ps, false);
   g_draw_records.fetch_add(1, std::memory_order_relaxed);
-  const uint32_t start = rex::memory::load_and_swap<uint32_t>(base + kDevice + 48) & 0x1FFFFFFFu;
+  const uint32_t start = rex::memory::load_and_swap<uint32_t>(RexGuestHost(base, kDevice + 48)) & 0x1FFFFFFFu;
   DrawRecord record{type, r5, r6, r7, vs, ps, start};
   if (RecordTable()) {
     PushRecord(std::move(record), start);  // lock-free; the ring inserts it into its table

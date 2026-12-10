@@ -76,6 +76,7 @@ elseif(REXGLUE_PLATFORM_SWITCH)
         exception_handler_switch.cpp  # a single __libnx_exception_handler
         fiber_switch.cpp              # context switch in assembly, without ucontext
         guest_memory_switch.cpp       # core: window, mirrors and protection by unmapping
+        guest_memory_switch2.cpp      # Switch 2 (kaiHEN): window from the heap, mirrors folded, no mapping
         mapped_memory_switch.cpp      # no file mmap: read into RAM with a cap
         memory_switch.cpp             # rex::memory API on top of the core
         seh_switch.cpp                # SEH interface; faults inside SEH scopes are fatal

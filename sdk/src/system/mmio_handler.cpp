@@ -532,3 +532,62 @@ bool MMIOHandler::ExceptionCallback(arch::Exception* ex) {
 }
 
 }  // namespace rex::runtime
+
+#if defined(__SWITCH2__)
+// Switch 2: plain loads and stores to 0x7Fxxxxxx land here (rex/system/switch2_guest_access.h), since no fault reaches
+// the process. A registered range goes to its callbacks, as the REX_MM_* macros do; anything else in that range is
+// the folded physical memory (GPU writeback). Values are in host order, as the macros give and expect them.
+#include <rex/system/switch2_fold.h>
+
+namespace {
+template <typename T>
+T S2Swap(T v) {
+  if constexpr (sizeof(T) == 2) return __builtin_bswap16(v);
+  if constexpr (sizeof(T) == 4) return __builtin_bswap32(v);
+  if constexpr (sizeof(T) == 8) return __builtin_bswap64(v);
+  return v;
+}
+template <typename T>
+T* S2Host(rex::runtime::MMIOHandler* h, uint32_t address) {
+  return reinterpret_cast<T*>(h->virtual_membase() + address + rex_s2_fold[address >> 24]);
+}
+}  // namespace
+
+extern "C" uint64_t rex_s2_mmio_load(uint32_t address, int size) {
+  auto* h = rex::runtime::MMIOHandler::global_handler();
+  if (!h) return 0;
+  uint32_t v = 0;
+  if (size == 8) {
+    uint32_t lo = 0;
+    if (h->CheckLoad(address, &v) && h->CheckLoad(address + 4, &lo)) return (uint64_t(v) << 32) | lo;
+  } else if (h->CheckLoad(address, &v)) {
+    return size == 1 ? uint8_t(v) : size == 2 ? uint16_t(v) : v;
+  }
+  switch (size) {
+    case 1: return *S2Host<volatile uint8_t>(h, address);
+    case 2: return S2Swap<uint16_t>(*S2Host<volatile uint16_t>(h, address));
+    case 4: return S2Swap<uint32_t>(*S2Host<volatile uint32_t>(h, address));
+    default: return S2Swap<uint64_t>(*S2Host<volatile uint64_t>(h, address));
+  }
+}
+
+extern "C" void rex_s2_mmio_store(uint32_t address, uint64_t value, int size) {
+  auto* h = rex::runtime::MMIOHandler::global_handler();
+  if (!h) return;
+  if (size == 8) {
+    if (h->LookupRange(address)) {
+      h->CheckStore(address, uint32_t(value >> 32));
+      h->CheckStore(address + 4, uint32_t(value));
+      return;
+    }
+  } else if (h->CheckStore(address, uint32_t(value))) {
+    return;
+  }
+  switch (size) {
+    case 1: *S2Host<volatile uint8_t>(h, address) = uint8_t(value); break;
+    case 2: *S2Host<volatile uint16_t>(h, address) = S2Swap<uint16_t>(uint16_t(value)); break;
+    case 4: *S2Host<volatile uint32_t>(h, address) = S2Swap<uint32_t>(uint32_t(value)); break;
+    default: *S2Host<volatile uint64_t>(h, address) = S2Swap<uint64_t>(value); break;
+  }
+}
+#endif  // __SWITCH2__

@@ -20,6 +20,7 @@
 #include <rex/memory/utils.h>
 #include <rex/ppc/func.h>  // PPCFunc type
 #include <rex/system/mmio_handler.h>
+#include <rex/system/switch2_fold.h>  // Switch 2: the 360 mirrors folded (docs/switch2.md)
 #include <rex/thread/mutex.h>
 
 namespace rex::stream {
@@ -153,7 +154,13 @@ class BaseHeap {
 
   template <typename T = uint8_t*>
   inline T TranslateRelative(size_t relative_address) const {
+#if defined(__SWITCH2__)
+    // The mirror heaps' pages live at their canonical copy; the window's mirror ranges are closed.
+    const uint64_t guest = uint64_t(heap_base_) + relative_address;
+    return reinterpret_cast<T>(membase_ + guest + rex_s2_fold[uint32_t(guest) >> 24]);
+#else
     return reinterpret_cast<T>(membase_ + heap_base_ + host_address_offset_ + relative_address);
+#endif
   }
 
   // Disposes and decommits all memory and clears the page table.
@@ -217,6 +224,13 @@ class BaseHeap {
   // Queries the current protection mode of the region containing the given
   // address.
   bool QueryProtect(uint32_t address, uint32_t* out_protect);
+
+  // Whether the guest page holding address is committed (unlocked read of the page table: a hint).
+  bool IsGuestPageCommitted(uint32_t address) const {
+    if (address < heap_base_) return false;
+    const size_t index = size_t(address - heap_base_) >> page_size_shift_;
+    return index < page_table_.size() && (page_table_[index].state & kMemoryAllocationCommit);
+  }
 
   // Queries the currently strictest readability and writability for the entire
   // range.
@@ -402,6 +416,9 @@ class Memory {
   // Note that the contents at the specified host address are big-endian.
   template <typename T = uint8_t*>
   inline T TranslateVirtual(uint32_t guest_address) const {
+#if defined(__SWITCH2__)
+    return reinterpret_cast<T>(virtual_membase_ + guest_address + rex_s2_fold[guest_address >> 24]);
+#endif
     uint8_t* host_address = virtual_membase_ + guest_address;
     const auto heap = LookupHeap(guest_address);
     if (heap) {

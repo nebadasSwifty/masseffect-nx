@@ -42,6 +42,7 @@
 #include <rex/logging.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <fmt/format.h>
 
@@ -226,13 +227,13 @@ bool Readable(uint32_t address, uint32_t bytes) {
 uint32_t Load32(const uint8_t* base, uint32_t address) {
   if (!Readable(address, 4)) return 0;
   uint32_t v = 0;
-  std::memcpy(&v, base + address, sizeof(v));
+  std::memcpy(&v, RexGuestHost(base, address), sizeof(v));
   return __builtin_bswap32(v);
 }
-uint8_t Load8(const uint8_t* base, uint32_t address) { return Readable(address, 1) ? base[address] : 0; }
+uint8_t Load8(const uint8_t* base, uint32_t address) { return Readable(address, 1) ? *RexGuestHost(base, address) : 0; }
 void Store32(uint8_t* base, uint32_t address, uint32_t value) {
   value = __builtin_bswap32(value);
-  std::memcpy(base + address, &value, sizeof(value));
+  std::memcpy(RexGuestHost(base, address), &value, sizeof(value));
 }
 float LoadF(const uint8_t* base, uint32_t address) {
   const uint32_t v = Load32(base, address);
@@ -290,9 +291,9 @@ void CheckNames(const uint8_t* base) {
     for (uint32_t i = 0; i < 48; ++i) bytes += fmt::format("{:02X}{}", Load8(base, e0 + i), (i & 3) == 3 ? " " : "");
   if (Plausible(e0) && Readable(e0, 64)) {
     for (uint32_t off = 0; off <= 40 && !f.ok; off += 2)
-      if (!std::memcmp(base + e0 + off, "\0N\0o\0n\0e\0\0", 10)) f.ok = true, f.utf16 = true, f.offset = off;
+      if (!std::memcmp(RexGuestHost(base, e0 + off), "\0N\0o\0n\0e\0\0", 10)) f.ok = true, f.utf16 = true, f.offset = off;
     for (uint32_t off = 0; off <= 40 && !f.ok; ++off)
-      if (!std::memcmp(base + e0 + off, "None\0", 5)) f.ok = true, f.utf16 = false, f.offset = off;
+      if (!std::memcmp(RexGuestHost(base, e0 + off), "None\0", 5)) f.ok = true, f.utf16 = false, f.offset = off;
   }
   if (f.ok)
     REXLOG_INFO("[tour] names: GNames data {:08X} num {} max {}; entry 0 at {:08X}, \"None\" at +{} ({})", data, num, max,

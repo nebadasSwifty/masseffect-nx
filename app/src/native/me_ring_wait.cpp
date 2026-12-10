@@ -18,6 +18,7 @@
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/switch2_fold.h>  // RexGuestHost: the Switch 2 folds the 360 mirrors
 
 #include <atomic>
 #include <chrono>
@@ -86,12 +87,12 @@ constexpr uint32_t kOffState = 10813;            // device: bit 0x04 = GPU consi
 // Guest addresses map 1:1 onto base on the Switch (no 0xE0000000 physical offset).
 uint32_t Load32(const uint8_t* base, uint32_t address) {
   uint32_t v = 0;
-  std::memcpy(&v, base + address, sizeof(v));
+  std::memcpy(&v, RexGuestHost(base, address), sizeof(v));
   return __builtin_bswap32(v);
 }
 
 uint8_t Load8(const uint8_t* base, uint32_t address) {
-  return base[address];
+  return *RexGuestHost(base, address);
 }
 
 std::atomic<uint64_t> g_iterations{0}, g_sleeps{0}, g_advanced{0}, g_ns_asleep{0};
@@ -467,12 +468,12 @@ constexpr uint32_t kSentinel = 0xFFFFFEEDu;      // -275, stored at Issue(BEGIN)
 
 void Store32(uint8_t* base, uint32_t address, uint32_t value) {
   value = __builtin_bswap32(value);
-  std::memcpy(base + address, &value, sizeof(value));
+  std::memcpy(RexGuestHost(base, address), &value, sizeof(value));
 }
 
 uint32_t Load32LE(const uint8_t* base, uint32_t address) {
   uint32_t v = 0;
-  std::memcpy(&v, base + address, sizeof(v));
+  std::memcpy(&v, RexGuestHost(base, address), sizeof(v));
   return v;  // lwbrx: the count words are little endian
 }
 
