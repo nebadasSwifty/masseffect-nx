@@ -87,6 +87,19 @@ First run, 2026-12-10 (firmware 20.0.0, kaiHEN, started from hbmenu as an applic
 - **Memory.** 9024 MB in total, and the loader's heap override gives almost all of it to the heap at start (9020 MB
   used): the port's 1 GB `__nx_heap_size` does not apply.
 - **Cores.** Threads start on cores 0-5 (core mask 0x3F); 6 and 7 are refused. The port is tuned for 3.
+- **Vulkan** (third run; the on-screen console has to stay closed until Vulkan is set up, it holds the GPU): "Switch 2
+  GPU (NVK model 0x808)", Vulkan 1.4, NVK Mesa 26.2.2, 137 device extensions. Every extension the renderer asks for
+  (`sdk/src/ui/vulkan/vulkan_device.cpp`) is there except `VK_EXT_shader_stencil_export` and
+  `VK_EXT_fragment_shader_interlock`, both optional (without interlock the EDRAM goes through host render targets).
+  All the core features it checks are present (geometry shader, independent blend, BC textures, stores and atomics,
+  dynamic rendering, demote to helper). Of the formats the code names, only `R5G5B5A1_UNORM_PACK16` and
+  `D16_UNORM_S8_UINT` are unsupported; the main renderer (`sdk/src/graphics/vulkan`) uses neither. One memory heap of
+  8880 MB with device-local, host-visible coherent and host-cached types; a graphics+compute queue and two
+  compute/transfer queues, 64-bit timestamps.
+- **Gyro.** The handheld six-axis sensor starts and runs (about 200 samples a second, acceleration about 1 g), but the
+  angular velocity reads exactly 0.000 throughout: real gyro data is never exactly zero, even at rest. Through the
+  Switch 1 six-axis API, libounce reports acceleration only, so gyro aiming needs another source on the Switch 2.
+  The Pro Controller and Joy-Con handles gave nothing because only the handheld style was connected.
 
 ```sh
 cd tools/switch2/probe && make DEVKITPRO=/opt/devkitpro    # from a path without spaces
