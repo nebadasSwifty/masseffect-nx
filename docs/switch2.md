@@ -1,0 +1,65 @@
+# Switch 2 (Ounce): what a port needs
+
+Issue #8 asks for Switch 2 support through the [ounce devkit](https://github.com/ouncebrew/ounce-devkit). Nothing here
+has been built or run yet: this page is the starting point, written from the devkit's documentation (December 2026) and
+from the places in this tree that assume a Switch 1. Words you do not know are in the [glossary](glossary.md).
+
+## What the devkit gives
+
+| Part | What it is | Licence |
+|---|---|---|
+| [libounce](https://github.com/ouncebrew/libounce) | libnx with changes for the Switch 2. A libnx Makefile includes `$(DEVKITPRO)/libounce/switch2_rules` instead of libnx's rules; CMake uses `source $DEVKITPRO/switch2vars.sh` and `aarch64-none-elf-cmake` (toolchain `libounce/cmake/Switch2.cmake`). `-lnx` then links libounce. | ISC |
+| [OunceVK](https://github.com/ouncebrew/ouncevk) | NVK (Mesa) with a Switch 2 backend: Vulkan 1.4 through `VK_NN_vi_surface` on the default `NWindow`, as on the Switch 1. One static `libvulkan.a`, only the `vk*` symbols global. Installed in `$DEVKITPRO/portlibs/switch2`. | Mesa (MIT) |
+| [kaiHEN](https://github.com/ouncebrew/kaihen) | The homebrew environment on the console: hbmenu and hbloader are started by holding R on a native game. | GPL-2.0 |
+
+Install: devkitPro pacman, then `sh install.sh` of ounce-devkit (adds the `[ounce]` repository with `libounce`,
+`ouncevk`, `libkaihen`), or its Docker image (`devkitpro/devkita64` plus the devkit). The compiler is devkitA64,
+unchanged, the same one this port already uses.
+
+## What in this tree assumes a Switch 1
+
+In order of how much work they are.
+
+1. **The graphics driver.** The NRO links our own NVK build (`mesa/`, mesa-switch 26.2.3 plus
+   `mesa/mesa-switch-masseffect.patch`) through `REXGLUE_SWITCH_NVK_SDK` (`sdk/cmake/rexglue_switch.cmake`,
+   `tools/build_nro.sh`). On the Switch 2 it is replaced by OunceVK from `portlibs/switch2`.
+   - The app reaches into the patched driver only through **weak** symbols (`nvk_switch_draw`, `nvk_switch_set4`,
+     `vk_switch_preload_pipeline` in `masseffect_native_draws.cpp`) and checks them for null, so it links and runs
+     without them: per-draw shortcuts and set 4 by differences are then off. OunceVK keeps Mesa's other symbols local,
+     so they stay null.
+   - The `NVK_SWITCH_*` environment variables (`masseffect_app.h`) are ignored by a driver without the patch.
+   - Most of the patch is for the Switch 1 GPU (Maxwell GM20B: NAK latencies of its shared memory, ZCULL trace, branch
+     flattening on Maxwell). The Switch 2 GPU (T239) is an Ampere, which upstream NVK supports itself. Port only what
+     measurements on the Switch 2 ask for; the two pieces that are not GPU-specific are the WSI recovery of a poisoned
+     `NWindow` and the GPFIFO tail reservation (`mesa/README.md`), check first whether OunceVK needs them.
+2. **The build.** A second target next to `switch`: the Switch 2 toolchain, `portlibs/switch2` and
+   `$DEVKITPRO/libounce/lib` instead of `portlibs/switch` and `libnx/lib` (`sdk/cmake/rexglue_switch.cmake` lines 15-33),
+   and OunceVK's `libvulkan.a` instead of `MESA_SDK` in `tools/build_nro.sh` (its symbol check at line 107 reads the
+   driver archive). The Docker image of the build becomes the devkit's.
+3. **Clocks.** `sdk/src/ui/switch_apm.cpp` requests the Switch 1 performance configurations (`0x92220007`/`0x92220008`,
+   GPU 460.8 MHz handheld) and the CPU boost mode. These ids are Switch 1 values: on the Switch 2 the request should be
+   left out (`masseffect_switch_ram_1600 = false`, no `RexSwitchApmRequestGpuMhz`) until its own configurations are
+   known.
+4. **Cores and threads.** The tuning assumes 3 application cores (`masseffect_exclusive_core`,
+   `masseffect_native_pipelines_prewarm_threads`, the core masks in `sdk/src/ui/switch_perf.cpp`). Find out how many
+   cores a homebrew process gets on the Switch 2 (`svcGetInfo` core mask) before changing them; with more cores, the
+   ring thread and the UE3 render thread no longer need to share one.
+5. **Settings.** The Cinnamon values in `app/masseffect.toml` (720x400 scene, no game MSAA, cheaper shadows) were chosen
+   for the Switch 1 GPU. The Switch 2 is several times faster: start from the game's own 1280x720 (remove the four
+   resolution keys) and measure.
+6. **Input.** Joy-Con 2 and the Switch 2 Pro Controller go through libounce's HID; the gyro aiming in
+   `sdk/src/input/switch/switch_input_driver.cpp` uses the libnx six-axis API, check that libounce reports the same.
+7. **Packaging.** The installer page and `tools/build_nsp.sh` make a Switch 1 forwarder NSP. kaiHEN starts NROs from
+   hbmenu (hold R on a native game), so the first Switch 2 release can be an NRO only: a third `nro` entry in
+   `installer/config.js` and an "NRO for Switch 2" choice on the page.
+
+## Order of work
+
+1. Install the devkit, build its `examples/vulkan-clear` and run it on a Switch 2 with kaiHEN.
+2. Add the `switch2` build target (items 1 and 2) and build the NRO against OunceVK with the clock requests off.
+3. First console run: does it start, does `vkCreateInstance` succeed (`sdk/src/ui/vulkan/vulkan_instance.cpp`), the
+   swapchain on the `NWindow`, the title screen. The logs are the same as on the Switch 1 (docs/measuring.md).
+4. Then cores, resolution and the driver patch, each measured.
+
+Nothing here can be done without a Switch 2 with kaiHEN to test on. The shader package does not change: it holds SPIR-V,
+which OunceVK compiles for its GPU.
