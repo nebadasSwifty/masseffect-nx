@@ -427,6 +427,11 @@ REXCVAR_DEFINE_INT32(masseffect_present_immediate_threshold, -1, "Mass Effect",
                      "Present threshold for late frames (0..100, % of a 60 Hz scan): 100 = a late frame is shown at "
                      "once instead of at the next VBlank; -1 = the game's (10)")
     .range(-1, 100);
+// The game presents every second VBlank (D3DRS_PRESENTINTERVAL TWO: 30 fps). The same swap callback carries the
+// interval in bits 8-15 of its argument: 1 = every VBlank (up to 60 fps; the engine steps by real time).
+REXCVAR_DEFINE_INT32(masseffect_present_interval, -1, "Mass Effect",
+                     "VBlanks per frame: 1 = up to 60 fps, 2 = 30 fps; -1 = the game's (2)")
+    .range(-1, 2);
 
 REX_EXTERN(__imp__sub_82233730);
 REX_HOOK_RAW(sub_82233730) {
@@ -440,6 +445,8 @@ REX_HOOK_RAW(sub_82233730) {
     }
     ctx.r3.u64 = (ctx.r3.u32 & ~0xFFu) | uint32_t(threshold);
   }
+  const int32_t interval = REXCVAR_GET(masseffect_present_interval);
+  if (interval > 0 && (ctx.r3.u32 & 0xFF00u)) ctx.r3.u64 = (ctx.r3.u32 & ~0xFF00u) | uint32_t(interval) << 8;
   __imp__sub_82233730(ctx, base);
 }
 

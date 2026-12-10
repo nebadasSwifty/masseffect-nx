@@ -45,7 +45,8 @@ In order of how much work they are.
    ring thread and the UE3 render thread no longer need to share one.
 5. **Settings** (done, not yet measured). `app/masseffect-switch2.toml` is the Switch 2 variant of
    `app/masseffect.toml`, with every quality cut of the Switch 1 removed: the game's own 1280x720 (the most the EDRAM
-   layout allows) and its 2x MSAA, full shadows, no small-object culling or effect budget. The window is 1920x1080 handheld and docked (`sdk/src/ui/window_switch.cpp`), so FSR
+   layout allows), FXAA (the game's 2x MSAA shows black polygons through models), up to 60 fps
+   (`masseffect_present_interval = 1`), full shadows, no small-object culling or effect budget. The window is 1920x1080 handheld and docked (`sdk/src/ui/window_switch.cpp`), so FSR
    upscales 720p to 1080p. Copy it to the console as `masseffect.toml`.
 6. **Input.** Joy-Con 2 and the Switch 2 Pro Controller go through libounce's HID; the gyro aiming in
    `sdk/src/input/switch/switch_input_driver.cpp` uses the libnx six-axis API, check that libounce reports the same.

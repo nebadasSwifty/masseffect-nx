@@ -49,14 +49,14 @@ present_fsr_sharpness_reduction = 0.1
 # FXAA on the 800x448 frame before FSR enlarges it (app/src/native/masseffect/shaders/me_output_fxaa.frag): the stair
 # steps of edges are smoothed first, so FSR sharpens smooth edges instead of enlarging jagged ones. Pixels that are not
 # on an edge are unchanged. About one extra full-screen pass at 800x448. Can be switched in the settings overlay.
-masseffect_native_output_fxaa = false
+masseffect_native_output_fxaa = true
 
 # The game's own 2x MSAA with predicated tiling off (the one-byte "Black Shading Fix" of Xenia's ME1 patches). With it
 # on, the scene is drawn into 2x surfaces at a 1280 pitch in two tiles and its whole command stream is replayed once per
 # tile: on the Normandy deck (2026-10-24, 320 occlusion queries per frame) the ring had ~3,300 draws per frame to
 # translate and the game fell to 11 fps with the GPU idle half the time. Off, the scene is drawn once at 800x448,
 # without the 2x <-> 1x depth and colour conversions; FXAA (above) replaces the MSAA edges. 1 = the game's own choice.
-masseffect_game_msaa = 1
+masseffect_game_msaa = 0
 
 # Game thread (~80 % of a core in the Eden Prime camp, 2026-10-25 run 9; the 3 cores are full there). Code hooks,
 # not SET (no component is re-attached, cutscene actors are untouched):
@@ -351,6 +351,8 @@ masseffect_native_motion_blur_frame_fix = 4
 # A frame that misses its VBlank is shown at once instead of at the next VBlank (the game's threshold is 10 % of a scan);
 # on-time frames still wait, the 30 fps cap stays. Heavy walk windows 25.8 -> 27.7 fps (docs/frame-handshake.md P1).
 masseffect_present_immediate_threshold = 100
+# Switch 2: one VBlank per frame instead of the game's two, so up to 60 fps. 2 = the original 30.
+masseffect_present_interval = 1
 
 # --- Memory and caches ---
 # Texture cache budget in MB (older textures are released above it).
