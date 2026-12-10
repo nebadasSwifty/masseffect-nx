@@ -75,6 +75,19 @@ window and nine views and aliasing checks through them, the Vulkan device (drive
 renderer creates, memory heaps, queues) and the six-axis sensors while the console is turned. It writes
 `sdmc:/switch/masseffect-switch2-probe.log`.
 
+First run, 2026-12-10 (firmware 20.0.0, kaiHEN, started from hbmenu as an application):
+
+- **Guest memory is blocked.** The loader does not allow `svcMapProcessCodeMemory`, `svcSetProcessMemoryPermission` or
+  `svcMapProcessMemory` (nor `svcQueryPhysicalAddress`); only `svcSetHeapSize` and `svcMapPhysicalMemory` of the
+  checked ones. The guest memory core builds the 360 address space from several views of one memory with exactly these
+  calls, and the probe died in its first commit. On the Switch 1 the port has them through title takeover. The port
+  cannot run under kaiHEN until either kaiHEN allows these calls or guest memory gets another way to alias views. The
+  kaiHEN RO service only offers JIT aliases (read-only views of executable code), which is not that. The probe now
+  skips this test when the calls are not allowed.
+- **Memory.** 9024 MB in total, and the loader's heap override gives almost all of it to the heap at start (9020 MB
+  used): the port's 1 GB `__nx_heap_size` does not apply.
+- **Cores.** Threads start on cores 0-5 (core mask 0x3F); 6 and 7 are refused. The port is tuned for 3.
+
 ```sh
 cd tools/switch2/probe && make DEVKITPRO=/opt/devkitpro    # from a path without spaces
 ```

@@ -128,6 +128,13 @@ static void GuestMemory() {
       {0xC0000000, 0xDFFFFFFF, 0x100000000ull},   {0xE0000000, 0xFFFFFFFF, 0x100001000ull},
       {0x100000000, 0x11FFFFFFF, 0x100000000ull},
   };
+  // The commit path calls svcMapProcessCodeMemory, svcSetProcessMemoryPermission and svcMapProcessMemory. A syscall
+  // outside the process's permissions kills it, so the test only runs where the loader says they are allowed
+  // (first probe run on a Switch 2 with kaiHEN, 2026-12-10: they are not, and the probe died in the first commit).
+  if (!envIsSyscallHinted(0x77) || !envIsSyscallHinted(0x73) || !envIsSyscallHinted(0x74)) {
+    Log("  SKIPPED: MapProcessCodeMemory/SetProcessMemoryPermission/MapProcessMemory not allowed for this process");
+    return;
+  }
   RexGmConfigure(0);  // guest_memory_large_pages = 0, the shipped default
   Log("  RexGmInit(0x%zX) ...", kMapping);
   uint8_t* base = RexGmInit(kMapping);
