@@ -1,7 +1,6 @@
-Native Nintendo Switch port of Mass Effect (Xbox 360). Final release: the project is finished and the repository is
-archived.
+Native Nintendo Switch port of Mass Effect (Xbox 360). Next: Switch 2 support (docs/switch2.md).
 
-### What's Changed in v0.3.0 (final)
+### What's Changed in v0.3.0
 
 This release merges [Mass Effect Cinnamon](https://github.com/jvankooo/masseffect-cinnamon) by jvankooo (details:
 [docs/optimisation.md](docs/optimisation.md)). On stock clocks in handheld mode it measured a mean of 28.9 FPS, 79 % of

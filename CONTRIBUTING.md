@@ -1,10 +1,7 @@
 # Contributing
 
-> [!NOTE]
-> The project is finished and the repository is archived (December 2026): it no longer accepts issues or pull
-> requests. The guidance below is kept for forks.
-
-Thanks for your interest in the Mass Effect port.
+Thanks for your interest in the Mass Effect port. Bug reports, measurements and patches are welcome; help with the
+Switch 2 port ([docs/switch2.md](docs/switch2.md)) and console tests are the most useful now.
 
 ## Before you open an issue
 
